@@ -20,7 +20,7 @@ console.info(
   "color:#03a9f4;background:#fff"
 );
 
-const API = "hikvision_nvr";
+const API = "hikvision_plus";
 const SNAPSHOT_INTERVAL = 10000;
 
 // How much video a click on the timeline fetches, and therefore how much the
@@ -114,7 +114,7 @@ const STYLE = `
     position: relative; aspect-ratio: 16 / 9; background: #000;
     cursor: pointer; overflow: hidden;
   }
-  .tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .tile img { width: 100%; height: 100%; object-fit: contain; display: block; }
   .tile.offline img { filter: grayscale(1) brightness(0.4); }
   .tile .label {
     position: absolute; inset: auto 0 0 0; padding: 4px 8px;
@@ -917,7 +917,7 @@ class HikvisionNvrCardEditor extends HTMLElement {
 
   async _load() {
     try {
-      const { devices } = await this._hass.callApi("GET", "hikvision_nvr/devices");
+      const { devices } = await this._hass.callApi("GET", "hikvision_plus/devices");
       this._devices = devices;
     } catch (err) {
       this._error = errText(err);

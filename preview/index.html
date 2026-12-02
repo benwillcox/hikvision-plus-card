@@ -1,24 +1,32 @@
 <!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Ultimate NVR card preview</title>
-<!-- Runs the BUILT card (dist/ultimate-nvr-card.js) against a made-up recorder,
+<title>Hikvision Plus Card preview</title>
+<!-- Runs the BUILT card (dist/hikvision-plus-card.js) against a made-up recorder,
      with nothing in the card's options: everything comes from the "integration".
      Serve the repo root (python -m http.server) and open /preview/.
-     ?mode=playback opens History; ?narrow=1 for a phone-width box. -->
+     ?mode=playback opens History; ?narrow=1 for a phone-width box;
+     ?theme=light uses a light dashboard theme. -->
 <style>
   :root {
     --primary-color: #03a9f4; --text-primary-color: #fff;
     --primary-text-color: #e1e1e1; --secondary-text-color: #9b9b9b;
     --card-background-color: #1c1c1c; --secondary-background-color: #282828;
     --divider-color: rgba(225,225,225,.12); --error-color: #db4437; --warning-color: #ffa600;
+    --primary-background-color: #111;
   }
-  body { margin: 0; background: #111; color: var(--primary-text-color); font: 14px/1.4 Roboto, "Segoe UI", sans-serif; }
+  :root.light {
+    --primary-text-color: #212121; --secondary-text-color: #727272;
+    --card-background-color: #fff; --secondary-background-color: #f5f5f5;
+    --divider-color: rgba(0,0,0,.12); --primary-background-color: #fafafa;
+  }
+  body { margin: 0; background: var(--primary-background-color); color: var(--primary-text-color); font: 14px/1.4 Roboto, "Segoe UI", sans-serif; }
   ha-card { display: block; background: var(--card-background-color); border-radius: 12px; border: 1px solid var(--divider-color); }
 </style>
 <body>
 <div id="wrap"></div>
 <script type="module">
+document.documentElement.classList.toggle("light", new URLSearchParams(location.search).get("theme") === "light");
 const scene = (hue, label) =>
   "data:image/svg+xml," + encodeURIComponent(
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180"><rect width="320" height="180" fill="hsl(${hue},30%,40%)"/>` +
@@ -50,7 +58,7 @@ customElements.define("ha-camera-stream", class extends HTMLElement {});
 window.loadCardHelpers = async () => ({
   createCardElement: (cfg) => { const el = document.createElement("advanced-camera-card"); el.cfg = cfg; return el; },
 });
-await import(`../dist/ultimate-nvr-card.js?t=${Date.now()}`);
+await import(`../dist/hikvision-plus-card.js?t=${Date.now()}`);
 
 // A made-up recorder: 6 cameras, channel 1 a PTZ, channel 4 without a camera entity.
 const count = Number(new URLSearchParams(location.search).get("cams")) || 6;
@@ -95,15 +103,15 @@ const hass = {
   },
   callService: async (domain, service, data) => {
     window.calls.push(`service ${domain}.${service} ${JSON.stringify(data)}`);
-    if (domain === "hikvision_nvr" && service === "ptz_presets") {
+    if (domain === "hikvision_plus" && service === "ptz_presets") {
       return { response: { presets: [{ id: 3, name: "Gate" }, { id: 7, name: "Letterbox" }] } };
     }
     return {};
   },
 };
-const el = document.createElement("ultimate-nvr-card");
+const el = document.createElement("hikvision-plus-card");
 const q = new URLSearchParams(location.search);
-el.setConfig({ type: "custom:ultimate-nvr-card", ...(q.get("mode") ? { default_mode: q.get("mode") } : {}) });
+el.setConfig({ type: "custom:hikvision-plus-card", ...(q.get("mode") ? { default_mode: q.get("mode") } : {}) });
 el.hass = hass;
 if (q.get("narrow")) document.getElementById("wrap").style.maxWidth = "390px";
 document.getElementById("wrap").appendChild(el);

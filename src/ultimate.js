@@ -1,4 +1,4 @@
-/* Ultimate Hikvision NVR card: the layer that makes the wall work in any house.
+/* Hikvision Plus Card: the layer that makes the wall work in any house.
  *
  *  - Defaults: the wall layout, live tiles, 5 columns (2 on a phone).
  *  - Zero config: when the card's options do not list cameras (`fast_live`),
@@ -6,11 +6,11 @@
  *    entity and that camera's motion sensors, and the first PTZ channel gets
  *    the joystick and its named presets. Anything set in the options wins.
  *  - The joystick drives the camera through the integration's own services
- *    (hikvision_nvr.ptz and ptz_aim) instead of hand-made scripts. Setting
+ *    (hikvision_plus.ptz and ptz_aim) instead of hand-made scripts. Setting
  *    `script:` in `ptz.joystick` still uses your scripts.
  */
 (() => {
-  const TAG = "ultimate-nvr-card";
+  const TAG = "hikvision-plus-card";
   const STICK = "arcane-ptz-joystick";
   const ZOOM_SPEED = 60;
 
@@ -66,7 +66,7 @@
         if (ptz) {
           next.ptz = {
             channel: ptz.id,
-            joystick: { service: "hikvision_nvr", device_id: device.id, channel: ptz.id },
+            joystick: { service: "hikvision_plus", device_id: device.id, channel: ptz.id },
             presets: "auto",
           };
         }
@@ -74,7 +74,7 @@
         next.ptz = {
           ...config.ptz,
           joystick: {
-            service: "hikvision_nvr",
+            service: "hikvision_plus",
             device_id: device.id,
             channel: Number(config.ptz.channel),
             ...(config.ptz.joystick || {}),
@@ -112,7 +112,7 @@
       ptz.presets = [];
       try {
         const reply = await host._hass.callService(
-          "hikvision_nvr",
+          "hikvision_plus",
           "ptz_presets",
           { channel: Number(ptz.channel), device_id: host._device.id },
           undefined,
@@ -124,7 +124,7 @@
         const W = proto.__flWall;
         if (ptz.presets.length && W && W.refreshPtz) W.refreshPtz(host);
       } catch (err) {
-        console.info("ultimate-nvr-card: no PTZ preset list", err);
+        console.info("hikvision-plus-card: no PTZ preset list", err);
       }
     };
 
@@ -135,7 +135,7 @@
         try {
           autoConfig(this);
         } catch (err) {
-          console.warn("ultimate-nvr-card: automatic setup failed", err);
+          console.warn("hikvision-plus-card: automatic setup failed", err);
         }
       }
       return originalRender.apply(this, args);
@@ -148,15 +148,15 @@
     if (P.__ultimateService) return;
     P.__ultimateService = true;
     // Set by the layer above when no script of your own was given.
-    const service = (el) => (el._config && el._config.service === "hikvision_nvr" ? el._config : null);
+    const service = (el) => (el._config && el._config.service === "hikvision_plus" ? el._config : null);
     const target = (c) => ({
       channel: Number(c.channel),
       ...(c.device_id ? { device_id: c.device_id } : {}),
     });
     const send = (el, name, data) =>
       el._hass
-        .callService("hikvision_nvr", name, data)
-        .catch((err) => console.warn("ultimate-nvr-card: PTZ call failed", err));
+        .callService("hikvision_plus", name, data)
+        .catch((err) => console.warn("hikvision-plus-card: PTZ call failed", err));
 
     const originalCall = P._call;
     P._call = function (script, data) {
@@ -195,10 +195,10 @@
   if (!window.customCards.some((c) => c.type === TAG)) {
     window.customCards.push({
       type: TAG,
-      name: "Ultimate Hikvision NVR",
+      name: "Hikvision Plus Card",
       description: "Camera wall for a Hikvision recorder: live grid, PTZ joystick, person / vehicle timeline.",
       preview: false,
-      documentationURL: "https://github.com/deekay2153/ultimate-hikvision-nvr-card",
+      documentationURL: "https://github.com/benwillcox/hikvision-plus-card",
     });
   }
 })();

@@ -6,7 +6,7 @@
  * used), for every channel listed in the card's `fast_live` option. Channels
  * not listed keep the card's original behaviour. History/playback is untouched.
  *
- * Card options read here (ultimate-nvr-card fills `fast_live` by itself from
+ * Card options read here (hikvision-plus-card fills `fast_live` by itself from
  * the integration when it is not given):
  *   go2rtc_url: http://<go2rtc host>:1984   # optional: play go2rtc streams
  *   fast_live:
@@ -39,41 +39,40 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
 
   // ---- one look for the whole card ---------------------------------------------
   // Added after the card's own stylesheet, so on a tie these rules win. One
-  // accent (the theme's), one colour each for people and vehicles, one corner
-  // size for pictures, pills for everything you press, the dashboard's font.
+  // Use the dashboard theme for surfaces and controls, while keeping
+  // high-contrast overlays on camera pictures.
   const LOOK = `
     :host {
       --fl-accent: var(--primary-color, #03a9f4);
       --fl-on-accent: var(--text-primary-color, #fff);
-      --fl-person: #6ee7a8;
-      --fl-vehicle: #ffc15e;
-      --fl-live: #ff5a52;
-      --fl-ink: #0a0c11;
-      --fl-panel: #131720;
-      --fl-raised: #1d2330;
-      --fl-raised-2: #2b3345;
-      --fl-text: #eef1f6;
-      --fl-muted: #8a93a6;
-      --fl-line: rgba(255,255,255,.08);
+      --fl-person: color-mix(in srgb, var(--success-color, #198754) 65%, var(--fl-text));
+      --fl-vehicle: color-mix(in srgb, var(--warning-color, #a66300) 65%, var(--fl-text));
+      --fl-live: var(--error-color, #db4437);
+      --fl-ink: var(--ha-card-background, var(--card-background-color, #fff));
+      --fl-panel: var(--secondary-background-color, #f5f5f5);
+      --fl-raised: var(--secondary-background-color, #f5f5f5);
+      --fl-raised-2: color-mix(in srgb, var(--fl-accent) 15%, var(--fl-ink));
+      --fl-text: var(--primary-text-color, #212121);
+      --fl-muted: var(--secondary-text-color, #727272);
+      --fl-line: var(--divider-color, rgba(0,0,0,.12));
       --fl-surface: var(--fl-raised);
-      --fl-r: 12px;
+      --fl-r: var(--ha-card-border-radius, 12px);
       --fl-tap: 40px;
     }
     @media (pointer: coarse) { :host { --fl-tap: 44px; } }
 
-    /* A control-room surface of its own: deep ink whatever the dashboard theme. */
     ha-card {
-      background: linear-gradient(180deg, #11141c 0%, var(--fl-ink) 100%);
-      color: var(--fl-text); border: 0; font-size: 14px; line-height: 1.3;
+      background: var(--fl-ink);
+      color: var(--fl-text); font-size: 14px; line-height: 1.4;
       -webkit-font-smoothing: antialiased;
     }
     ha-card button, ha-card select, ha-card input { font-family: inherit; }
     ha-card :focus-visible { outline: 2px solid var(--fl-accent); outline-offset: 2px; }
 
     /* ---- header: camera name with a status line under it ---- */
-    .head { padding: 10px 12px 10px 18px; border-bottom: 0; gap: 8px; }
+    .head { padding: 12px 16px; border-bottom: 1px solid var(--fl-line); gap: 8px; }
     .head .title {
-      font-size: 19px; font-weight: 650; letter-spacing: -.015em; line-height: 1.15;
+      font-size: 18px; font-weight: 500; line-height: 1.2;
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0;
     }
     /* ---- LIVE / RECORDING, top right of the live picture ---- */
@@ -116,7 +115,7 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
     }
     .modes button[aria-pressed="true"], .fl-seg button[aria-pressed="true"] {
       background: var(--fl-raised-2); color: var(--fl-text);
-      box-shadow: 0 1px 2px rgba(0,0,0,.45), inset 0 0 0 1px rgba(255,255,255,.07);
+      box-shadow: none;
     }
     .fl-n { color: var(--fl-muted); font-weight: 500; }
 
@@ -170,7 +169,7 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
       color: var(--fl-muted); font-size: 13px; font-weight: 550;
     }
     .fl-quiet:hover { background-color: var(--fl-raised); color: var(--fl-text); }
-    .fl-quiet option { background: #1d2330; color: #eef1f6; }
+    .fl-quiet option { background: var(--fl-ink); color: var(--fl-text); }
     @media (max-width: 599px) {
       .fl-deck {
         grid-template-columns: 1fr auto; grid-template-areas: "day tools" "transport transport";
@@ -179,6 +178,8 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
       .fl-day { grid-area: day; }
       .fl-tools { grid-area: tools; }
       .fl-transport { grid-area: transport; }
+      .fl-transport .fl-icon { width: clamp(32px, 11vw, var(--fl-tap)); }
+      .fl-clock { min-width: 0; width: clamp(80px, 29vw, 132px); padding: 0; }
       .fl-time { font-size: 25px; }
       .fl-wide { display: none; }
     }
@@ -192,44 +193,44 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
     .timeline.dragging { cursor: grabbing; }
     .fl-sky, .fl-track, .fl-tick, .fl-hour, .fl-rec, .fl-pin, .fl-needle, .fl-now { position: absolute; pointer-events: none; }
     .fl-sky { inset: 0; }
-    .fl-tick { bottom: 24px; width: 1px; height: 5px; background: rgba(255,255,255,.16); }
-    .fl-tick.major { top: 0; bottom: 0; height: auto; background: rgba(255,255,255,.06); }
+    .fl-tick { bottom: 24px; width: 1px; height: 5px; background: var(--fl-line); }
+    .fl-tick.major { top: 0; bottom: 0; height: auto; background: var(--fl-line); }
     .fl-hour {
       top: 8px; transform: translateX(-50%); font-size: 11px; font-weight: 500;
       color: var(--fl-muted); font-variant-numeric: tabular-nums; white-space: nowrap;
     }
     .fl-hour.first { transform: none; margin-left: 9px; }
     .fl-hour.last { transform: translateX(-100%); margin-left: -9px; }
-    .fl-track { left: 0; right: 0; bottom: 12px; height: 6px; background: rgba(255,255,255,.05); }
+    .fl-track { left: 0; right: 0; bottom: 12px; height: 6px; background: var(--fl-line); }
     .fl-rec {
       bottom: 12px; height: 6px; min-width: 3px; border-radius: 3px; background: var(--fl-accent);
-      box-shadow: 0 0 10px color-mix(in srgb, var(--fl-accent) 60%, transparent);
+      box-shadow: none;
     }
     .fl-pin { bottom: 18px; width: 1px; }
-    .fl-pin.person { height: 42px; color: var(--fl-person); background: linear-gradient(var(--fl-person), rgba(110,231,168,0)); }
-    .fl-pin.vehicle { height: 24px; color: var(--fl-vehicle); background: linear-gradient(var(--fl-vehicle), rgba(255,193,94,0)); }
+    .fl-pin.person { height: 42px; color: var(--fl-person); background: linear-gradient(var(--fl-person), transparent); }
+    .fl-pin.vehicle { height: 24px; color: var(--fl-vehicle); background: linear-gradient(var(--fl-vehicle), transparent); }
     .fl-pin::before {
       content: ""; position: absolute; top: -4px; left: -3.5px; width: 8px; height: 8px;
-      border-radius: 50%; background: currentColor; box-shadow: 0 0 0 2px rgba(10,12,17,.8);
+      border-radius: 50%; background: currentColor; box-shadow: 0 0 0 2px var(--fl-panel);
     }
     .fl-pin.icon::before { display: none; }
     .fl-pin.icon svg { position: absolute; top: -17px; left: -8px; }
     .fl-needle {
-      top: 0; bottom: 0; width: 2px; margin-left: -1px; border-radius: 1px; background: #fff;
-      box-shadow: 0 0 12px rgba(255,255,255,.6); z-index: 2;
+      top: 0; bottom: 0; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--fl-text);
+      box-shadow: 0 0 0 1px var(--fl-panel); z-index: 2;
     }
     .fl-now {
-      top: 5px; z-index: 3; padding: 2px 8px; border-radius: 999px; background: #fff;
-      color: #0a0c11; font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums;
+      top: 5px; z-index: 3; padding: 2px 8px; border-radius: 999px; background: var(--fl-text);
+      color: var(--fl-ink); font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums;
       white-space: nowrap;
     }
     .fl-ghost {
       position: absolute; top: 0; bottom: 0; width: 1px; display: none; z-index: 1;
-      background: rgba(255,255,255,.35); pointer-events: none;
+      background: var(--fl-muted); pointer-events: none;
     }
     .fl-ghost span {
       position: absolute; left: 7px; bottom: 26px; padding: 1px 7px; border-radius: 999px;
-      background: rgba(10,12,17,.82); color: var(--fl-text); font-size: 11px; font-weight: 600;
+      background: var(--fl-text); color: var(--fl-ink); font-size: 11px; font-weight: 600;
       font-variant-numeric: tabular-nums; white-space: nowrap;
     }
 
@@ -261,6 +262,10 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
       position: absolute; inset: auto auto 6px 6px; display: flex; align-items: center; gap: 5px;
       padding: 3px 9px 3px 7px; border-radius: 999px; background: rgba(10,12,17,.72);
       color: #fff; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums;
+    }
+    .fl-thumb span, .fast-badge {
+      --fl-person: #6ee7a8;
+      --fl-vehicle: #ffc15e;
     }
     .fl-thumb.current { outline: 2px solid var(--fl-accent); outline-offset: -2px; }
 
@@ -309,7 +314,7 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
     :host([wall]) ha-card { flex-direction: row; align-items: stretch; }
     .fl-rail {
       flex: none; width: 52px; display: flex; flex-direction: column; align-items: center;
-      gap: 6px; padding: 10px 0; background: #07090d;
+      gap: 6px; padding: 10px 0; background: var(--fl-panel);
     }
     .fl-rail button {
       width: 38px; height: 38px; padding: 0; border: 0; border-radius: 10px; background: none;
@@ -323,8 +328,9 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
       flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
       grid-auto-flow: row dense; gap: 4px; padding: 0 4px 6px; align-content: start;
     }
-    .fl-main > .head { grid-column: 1 / -1; padding: 8px 6px 6px 10px; }
+    .fl-main > .head { grid-column: 1 / -1; padding: 10px 8px 10px 12px; }
     .fl-main > .stage { grid-column: span 3; grid-row: span 3; border-radius: 6px; max-height: none !important; }
+    .stage:fullscreen { max-width: none !important; max-height: none !important; }
     .fl-main > .grid { display: contents; }
     :host([wall]) .tile { border-radius: 6px; }
     :host([wall]) .tile.active { display: none; }
@@ -345,20 +351,20 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
     }
     .fl-sum-t { color: var(--fl-muted); font-size: 13px; font-weight: 500; }
     .fl-sum-n { display: inline-flex; align-items: center; gap: 6px; }
-    .fl-side { flex: none; width: 250px; position: relative; background: #07090d; }
+    .fl-side { flex: none; width: 250px; position: relative; background: var(--fl-ink); box-shadow: inset 1px 0 0 var(--fl-line); }
     :host([side-off]) .fl-side { display: none; }
-    .fl-side-head { padding: 14px 12px 8px; font-size: 14px; font-weight: 600; }
+    .fl-side-head { padding: 14px 12px 8px; font-size: 14px; font-weight: 500; }
     .fl-side-list {
       position: absolute; inset: 44px 0 0 0; overflow-y: auto; padding: 0 8px 8px;
-      display: flex; flex-direction: column; gap: 2px; scrollbar-width: thin;
+      display: flex; flex-direction: column; gap: 4px; scrollbar-width: thin;
     }
     .fl-ev {
       flex: none; display: grid; grid-template-columns: 76px minmax(0, 1fr); column-gap: 9px;
-      align-items: center; padding: 4px; border: 0; border-radius: 8px; background: none;
+      align-items: center; min-height: 56px; padding: 6px; border: 0; border-radius: 8px; background: none;
       color: var(--fl-text); text-align: left; cursor: pointer;
     }
     .fl-ev:hover { background: var(--fl-raised); }
-    .fl-ev.fl-picked { background: color-mix(in srgb, var(--fl-accent) 20%, transparent); box-shadow: inset 3px 0 0 var(--fl-accent); }
+    .fl-ev.fl-picked { background: var(--fl-raised-2); box-shadow: inset 3px 0 0 var(--fl-accent); }
     .fl-ev img { grid-row: span 2; width: 76px; height: 43px; object-fit: cover; border-radius: 5px; background: #000; display: block; }
     .fl-ev-what { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; align-self: end; }
     .fl-ev-meta { font-size: 12px; color: var(--fl-muted); align-self: start; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -388,7 +394,7 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
       :host([wall]) .modes { display: inline-flex; }
       .fl-main { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .fl-main > .stage { grid-column: 1 / -1; grid-row: auto; }
-      .fl-side { width: auto; }
+      .fl-side { width: auto; box-shadow: inset 0 1px 0 var(--fl-line); }
       .fl-side-list { position: static; max-height: 320px; }
     }
     /* Live video over a tile's still; shown only once it is really playing. */
@@ -600,6 +606,8 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
       const grid = root.querySelector(".grid");
       if (!stage || !grid) return;
       stage.style.maxHeight = "";
+      stage.style.maxWidth = "";
+      stage.style.margin = "";
       const hostBox = host.getBoundingClientRect();
       const stageBox = stage.getBoundingClientRect();
       const gridBox = grid.getBoundingClientRect();
@@ -621,12 +629,12 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
       const room = visible - cardTop - above - below;
       const limit = Math.max(120, Math.floor(room));
       const capped = stageBox.height > limit + 1;
-      stage.style.maxHeight = capped ? `${limit}px` : "";
-      // Keep the live player 16:9 inside the shorter stage, centred.
+      stage.style.maxWidth = capped ? `${Math.floor((limit * 16) / 9)}px` : "";
+      stage.style.margin = capped ? "0 auto" : "";
       const card = host._fastLiveCard;
       if (card && card.parentElement === stage) {
-        card.style.width = capped ? `${Math.floor((limit * 16) / 9)}px` : "";
-        card.style.margin = capped ? "0 auto" : "";
+        card.style.width = "";
+        card.style.margin = "";
       }
     } catch (_) {
       /* layout nicety only */
@@ -717,6 +725,7 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
     const height = old.style.height;
 
     host._selected = next.id;
+    prepareAndroidLive(host);
     host._playbackUrl = null;
     const key = keyFor(next.id, entry);
     stage.dataset.url = key;
@@ -776,6 +785,12 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
       button.title = host._muted ? "Unmute" : "Mute";
       button.setAttribute("aria-label", button.title);
     } catch (_) {}
+  };
+  const prepareAndroidLive = (host) => {
+    if (!/Android/.test(navigator.userAgent) || host.__androidLiveChannel === host._selected) return;
+    host.__androidLiveChannel = host._selected;
+    host._muted = true;
+    paintMuteButton(host);
   };
   // The card's speaker is an emoji with its own click handler. Swap in a
   // drawn icon that goes through the same mute path as a tap in full screen.
@@ -1108,6 +1123,7 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
   // ---- live stage ---------------------------------------------------------------------
   const originalLive = proto._renderLive;
   proto._renderLive = async function (stage) {
+    prepareAndroidLive(this);
     const entry = entryFor(this, this._selected);
     if (!entry || !customElements.get("advanced-camera-card")) {
       const result = await originalLive.call(this, stage);
@@ -1249,7 +1265,7 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
     const { path } = await host._hass.callWS({
       type: "auth/sign_path",
       // The small cached copy, not the recorder's full-size still.
-      path: `/api/hikvision_nvr/${host._device.id}/${channel}/detection_thumb/${picture}.jpg`,
+      path: `/api/hikvision_plus/${host._device.id}/${channel}/detection_thumb/${picture}.jpg`,
       expires: SIGN_LIFE,
     });
     map.set(key, { path, until: Date.now() + (SIGN_LIFE - 3600) * 1000 });
@@ -1782,7 +1798,7 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
     // The whole History control area is drawn here as a player deck. The ids
     // are the card's own, so its wiring (date, prev / next, clip length, pan,
     // whole day, download) carries on working.
-    //   deck:     < Today >        |<  -10   12:03:00   +10  >|        length, save
+    //   deck:     < Today >        |<  -10  play/pause  12:03:00  +10  >|        length, save
     //   ruler:    the day, with recordings, people, vehicles and the playhead
     //   filter:   All / People / Vehicles                         (zoom controls)
     //   strip:    snapshots
@@ -1841,6 +1857,7 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
           '<div class="fl-transport">' +
           icon('id="prev"', "Previous event", CHEVRON.prevEvent, 26) +
           icon('data-skip="-10"', "Back 10 seconds", CHEVRON.back10, 24) +
+          icon('id="fl-play-pause"', "Play", SYMBOLS.play, 24, "disabled") +
           `<div class="fl-clock"><span class="fl-time">${at ? clock(at.getTime()) : "--:--:--"}</span>` +
           `<span class="fl-sub">${sub}</span></div>` +
           icon('data-skip="10"', "Forward 10 seconds", CHEVRON.forward10, 24) +
@@ -1883,6 +1900,12 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
         card.querySelectorAll("button[data-skip]").forEach((button) =>
           button.addEventListener("click", () => skip(this, Number(button.dataset.skip)))
         );
+        const playPause = card.querySelector("#fl-play-pause");
+        if (playPause) playPause.addEventListener("click", () => {
+          const stage = this.shadowRoot.querySelector("#stage");
+          const video = stage && findVideo(stage);
+          if (video && video._flToggleReplay) video._flToggleReplay();
+        });
         paintStrip(this);
         // Day stepper: the arrows move a day; the label opens the calendar.
         const dateInput = card.querySelector("#date");
@@ -1960,11 +1983,12 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
 
   // Recordings on Apple devices. The card plays history as a live-remuxed MP4,
   // which iPhones refuse (H.265 tagged the non-Apple way, and no byte ranges).
-  // Where the browser plays HLS natively (Safari / iOS), ask the integration
-  // for its HLS playback URL instead. Any failure falls back to the MP4 path.
+  // Apple browsers that play HLS natively use the HLS playback URL.
+  // Chrome can also advertise HLS, but uses the MP4 route.
   const nativeHls = (() => {
     try {
-      return !!document.createElement("video").canPlayType("application/vnd.apple.mpegurl");
+      return !!document.createElement("video").canPlayType("application/vnd.apple.mpegurl") &&
+        navigator.vendor === "Apple Computer, Inc." && !/Android/.test(navigator.userAgent);
     } catch (_) {
       return false;
     }
@@ -2050,22 +2074,6 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
       movePlayhead(host);
     });
 
-    const layer = makeLayer(host, stage, video, {
-      onTap: () => {
-        if (video.paused && !holding) {
-          userPaused = false;
-          video.play().catch(() => {});
-          showState("play", false);
-        } else {
-          userPaused = true;
-          holding = false;
-          video.pause();
-          showState("pause", true);
-        }
-      },
-    });
-    stage.append(layer, state, mute);
-
     // A recording sent as one long MP4 (every browser but Apple's) arrives at
     // the speed it was filmed, one chunk per second or so. Played the instant
     // it arrives, the picture runs dry between chunks and stutters. So hold
@@ -2073,6 +2081,45 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
     // runs dry again, do the same. (Apple's stream does its own buffering.)
     let userPaused = false;
     let holding = false;
+    let playbackIntent = 0;
+    const paintTransport = () => {
+      if (!stage.isConnected || stage.querySelector("video") !== video) return;
+      const button = host.shadowRoot.querySelector("#fl-play-pause");
+      if (!button) return;
+      const paused = userPaused || (video.paused && !holding);
+      const label = paused ? "Play" : "Pause";
+      button.disabled = false;
+      button.title = label;
+      button.setAttribute("aria-label", label);
+      button.innerHTML = symbol(paused ? "play" : "pause", 24);
+    };
+    const toggleReplay = () => {
+      const intent = ++playbackIntent;
+      if (userPaused || (video.paused && !holding)) {
+        userPaused = false;
+        const attempt = video.play();
+        if (attempt && attempt.catch) attempt.catch((err) => {
+          if (intent !== playbackIntent || userPaused || !video.isConnected) return;
+          console.warn("nvr fast-live: replay could not resume", err);
+          paintTransport();
+        });
+        showState("play", false);
+      } else {
+        userPaused = true;
+        holding = false;
+        video.pause();
+        showState("pause", true);
+      }
+      paintTransport();
+    };
+    video._flToggleReplay = toggleReplay;
+    for (const event of ["play", "playing", "pause", "ended"]) {
+      video.addEventListener(event, paintTransport);
+    }
+    const layer = makeLayer(host, stage, video, { onTap: toggleReplay });
+    stage.append(layer, state, mute);
+    paintTransport();
+
     const CUSHION = 3;
     const inHand = () => {
       try {
@@ -2108,9 +2155,11 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
     // sound (phones often do), carry on muted; the speaker button turns it on.
     video.muted = !!host._muted;
     paintMute();
+    const intent = playbackIntent;
     const attempt = video.play();
     if (attempt && attempt.catch) {
       attempt.catch(() => {
+        if (intent !== playbackIntent || userPaused || !video.isConnected) return;
         video.muted = true;
         paintMute();
         video.play().catch(() => {});
@@ -2491,11 +2540,12 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
   proto._render = function () {
     try {
       applyColumns(this, false);
-      // Live starts unmuted here, so the speaker button should say so.
+      // Android WebView blocks unmuted autoplay; keep the base muted default.
       if (!this.__fastMuteInit) {
         this.__fastMuteInit = true;
-        this._muted = false;
+        if (!/Android/.test(navigator.userAgent)) this._muted = false;
       }
+      if (this._mode === "playback") this.__androidLiveChannel = null;
       for (const channel of this._channels || []) {
         const entry = entryFor(this, channel.id);
         channel.name = entry && entry.name ? entry.name : pretty(channel.name);
@@ -2899,7 +2949,7 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
           // A preset number goes straight to the camera through the integration;
           // an entity (a script or scene of your own) is turned on instead.
           const call = preset.preset != null
-            ? host._hass.callService("hikvision_nvr", "ptz", {
+            ? host._hass.callService("hikvision_plus", "ptz", {
                 channel: Number(ptz.channel),
                 preset: Number(preset.preset),
                 ...(host._device ? { device_id: host._device.id } : {}),

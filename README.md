@@ -1,13 +1,11 @@
-# Ultimate Hikvision NVR card
+# Hikvision Plus Card
 
 <p align="center"><img src="docs/wall.jpg" alt="The camera wall: one big live picture, live tiles for every other camera, a 24-hour bar of people and vehicles, and today's detections down the side"><br><sub>A real wall, with the camera pictures blurred by the card's own screenshot mode.</sub></p>
 
 **Sick of the boring Hikvision layout and its limits?** This card turns your Hikvision recorder into a modern camera wall inside Home Assistant, with abilities Hik-Connect and iVMS never had. Inspired by UniFi Protect, built for Hikvision. No cloud, no extra app: it talks to your recorder on your own network.
 
 [![HACS: custom](https://img.shields.io/badge/HACS-custom-41BDF5.svg)](https://hacs.xyz/)
-[![Release](https://img.shields.io/github/v/release/deekay2153/ultimate-hikvision-nvr-card?sort=semver)](https://github.com/deekay2153/ultimate-hikvision-nvr-card/releases)
-
-<p align="center"><a href="https://www.buymeacoffee.com/deekay2153"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy me a coffee" height="50"></a></p>
+[![Release](https://img.shields.io/github/v/release/benwillcox/hikvision-plus-card?sort=semver)](https://github.com/benwillcox/hikvision-plus-card/releases)
 
 > Not affiliated with or endorsed by Hikvision or Ubiquiti. "Hikvision", "UniFi" and "UniFi Protect" are their trademarks.
 
@@ -17,13 +15,14 @@
 |---|---|
 | **A live wall that fills the screen** | One big live picture, every other camera as a live tile beside it. Tap a tile and it swaps in instantly. On a tablet or PC it lays itself out to fill the screen whether you have 3 cameras or 18: **Focus**, **Grid** or **Single** at a tap. |
 | **Every person and vehicle of the day** | Green for people, amber for vehicles, on a 24-hour bar under the live wall. The detections list down the side shows today's people and vehicles across every camera, each with a photo. Tap one and you're watching that moment. |
-| **History that's quick to use** | Play any moment straight from the recorder's disks: day stepper, previous / next event, ±10 s, a zoomable timeline, and saving a clip. |
+| **History that's quick to use** | Play or pause any moment straight from the recorder's disks: day stepper, previous / next event, ±10 s, a zoomable timeline, and saving a clip. |
 | **A PTZ you can actually drive** | A joystick that moves in any direction and speed, hold to zoom, **tap the picture to aim the camera there**, and your camera's named presets as saved views. |
 | **PERSON / VEHICLE tags** | Pop up on a camera's tile while the recorder is recording something on it. |
 | **LIVE and REC badges** | Show what the recorder is really doing. Tap REC to open that recording. |
 | **Doorbells and gates** | Point a camera at your doorbell sensor and rings show up in the detections list, with a photo if you save one (see [Doorbell photos](#doorbell-photos)). |
 | **Twin-lens cameras** | A panoramic lens that steers a PTZ (TandemVu and the like) is paired automatically: the PTZ shows the panoramic lens's detections, and each one gets a ▶ PTZ button to see what the PTZ lens recorded at that moment. |
 | **Phones and tablets** | Portrait and landscape layouts. Swipe the detections list or the 24-hour bar away for a bigger wall. |
+| **Dashboard themes** | Card surfaces, text and controls follow the Home Assistant theme, including light and dark themes. Camera overlays stay dark for readability. |
 | **Screenshot mode** | Add `?blur` to the page address and every camera picture is blurred, so you can share your wall without sharing your house. |
 
 <p align="center">
@@ -35,8 +34,8 @@
 
 ## Requirements
 
-- A **Hikvision NVR** with ISAPI (practically every recent model). Person and vehicle markers need a recorder with **AcuSense** (smart search); without it you still get the wall, History and the timeline, just without markers.
-- **[Ultimate Hikvision NVR](https://github.com/deekay2153/ultimate-hikvision-nvr)**, the integration that talks to the recorder (a fork of `hikvision-nvr-ha`).
+- A **Hikvision NVR** with ISAPI (practically every recent model). Person and vehicle markers need compatible recorder smart search or direct alerts from supported AcuSense cameras.
+- **[Hikvision Plus](https://github.com/benwillcox/hikvision-plus)**, the integration that talks to the recorder and cameras.
 - **[Advanced Camera Card](https://github.com/dermotduffy/advanced-camera-card)**, which plays the live video.
 - Home Assistant 2025.2 or newer. go2rtc is optional (faster starts, see [Options](#options)).
 
@@ -44,19 +43,23 @@
 
 **HACS (recommended)**
 
-1. Install the [integration](https://github.com/deekay2153/ultimate-hikvision-nvr) and add your recorder (*Settings → Devices & services → Add integration → Hikvision NVR*).
+1. Install the [integration](https://github.com/benwillcox/hikvision-plus) and add your recorder (*Settings → Devices & services → Add integration → Hikvision Plus*).
 2. In HACS, install **Advanced Camera Card** (it's in the default list).
-3. HACS → three-dot menu → *Custom repositories* → add `https://github.com/deekay2153/ultimate-hikvision-nvr-card`, type *Dashboard*.
-4. Install **Ultimate Hikvision NVR card**, then reload your browser.
+3. HACS → three-dot menu → *Custom repositories* → add `https://github.com/benwillcox/hikvision-plus-card`, type *Dashboard*.
+4. Install **Hikvision Plus Card**, then reload your browser.
 
-**Manual:** download `ultimate-nvr-card.js` from the [latest release](https://github.com/deekay2153/ultimate-hikvision-nvr-card/releases/latest), put it in `config/www/`, and add `/local/ultimate-nvr-card.js` under *Settings → Dashboards → ⋮ → Resources* as a **JavaScript module**.
+This card uses the `hikvision_plus` integration and its API; it is not compatible
+with the old `hikvision_nvr` domain. Existing dashboards must be updated to use
+the new card type and resource when migrating.
+
+**Manual:** download `hikvision-plus-card.js` from the [latest release](https://github.com/benwillcox/hikvision-plus-card/releases/latest), put it in `config/www/`, and add `/local/hikvision-plus-card.js` under *Settings → Dashboards → ⋮ → Resources* as a **JavaScript module**.
 
 ## Set up
 
 Add a card with one line:
 
 ```yaml
-type: custom:ultimate-nvr-card
+type: custom:hikvision-plus-card
 ```
 
 That's all it needs. It finds by itself:
@@ -77,7 +80,7 @@ Everything is optional; anything you set wins over what the card works out.
 | `channels` | all online | Which cameras, in this order, e.g. `[1, 2, 5]`. |
 | `default_mode` | `live` | Open on `live` or `playback` (History). |
 | `view` | `focus` | Wall layout to start in: `focus`, `grid` or `single`. The header switch remembers each browser's choice. |
-| `fill` | `true` | Fill the screen on wide screens. `false` keeps plain 16:9 rows. |
+| `fill` | `true` | Fit the wall to the screen on wide screens, keeping camera pictures 16:9. `false` keeps plain 16:9 rows. |
 | `columns` / `columns_narrow` | `5` / `2` | Tiles per row when not filling, and on a phone. (Filling picks 3 to 7 itself.) |
 | `live_tiles` | `true` | Live video on the small tiles. Off on phones unless `all`. |
 | `show_offline` | `false` | Show recorder slots with no camera. |
@@ -90,7 +93,7 @@ Everything is optional; anything you set wins over what the card works out.
 A fuller example:
 
 ```yaml
-type: custom:ultimate-nvr-card
+type: custom:hikvision-plus-card
 channels: [1, 2, 3, 4, 5, 6]
 view: focus
 fast_live:
@@ -157,21 +160,24 @@ Photos are never deleted unless you ask: with `ring_photo_days: 14`, a wall open
 
 ## Replays
 
-Replays come from the recorder's fast download (the same footage the Save
-button gets), so they start in about a second and play smoothly even on
-cameras with a 2-second keyframe gap.
+Replay routing depends on the browser. The Save button remains available on
+every route.
 
-- **PC (Chrome, Edge, Firefox):** always on.
+- **Desktop Chrome:** replays use the recorder's paced MP4 stream. The
+  integration converts supported recording audio to AAC; unsupported or
+  unrecognized audio codecs are silent. Startup and playback performance can
+  vary by recorder and network.
+- **PC (Edge, Firefox):** replays use the recorder's fast download.
 - **iPhone / iPad:** add `apple_fast_replays: true`. The page fetches the
   download itself and feeds it to Safari's player (ManagedMediaSource, iOS
   17.1+); older iOS keeps the old route. AirPlay is off for replays on this
   route. Replays on Apple devices then carry sound too.
-- **Android:** stays on Home Assistant's streaming route for now (not yet
-  tested on the fast one).
-- If the fast route fails for a moment, the card carries on from the same
-  second on the old route by itself.
+- **Android:** replays use the paced MP4 stream, as on desktop Chrome.
+- If the fast route fails, the card falls back to the paced route.
 
 Tapping a detection on a phone scrolls the page back up to the picture.
+On Android, each newly selected live camera starts muted so it can autoplay;
+use the speaker button to enable sound.
 
 ## Tested on
 
@@ -192,21 +198,18 @@ either way.
 
 ## Building
 
-`python build.py` joins `src/` into `dist/ultimate-nvr-card.js`.
+`python build.py` joins `src/` into `dist/hikvision-plus-card.js`.
 `preview/index.html` runs the built card against a made-up recorder
-(`python -m http.server` in the repo root, then open `/preview/`).
+(`python -m http.server` in the repo root, then open `/preview/`; add
+`?theme=light` to preview a light dashboard).
 
 ## Support
 
-If this wall makes your cameras nicer to live with, a coffee keeps it going. Thank you!
-
-<a href="https://www.buymeacoffee.com/deekay2153"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy me a coffee" height="45"></a>
-
-Found a bug or have an idea? [Open an issue](https://github.com/deekay2153/ultimate-hikvision-nvr-card/issues).
+Found a bug or have an idea? [Open an issue](https://github.com/benwillcox/hikvision-plus-card/issues).
 
 ## Licence
 
-MIT. Contains the Hikvision NVR card by
+MIT. Based on [Ultimate Hikvision NVR card](https://github.com/deekay2153/ultimate-hikvision-nvr-card) by deekay2153. Contains the Hikvision NVR card by
 [techmarkai](https://github.com/techmarkai/hikvision-nvr-ha) (MIT) and the
 [Arcane PTZ joystick](https://github.com/deekay2153/arcane-ptz-joystick) (MIT).
 Not affiliated with or endorsed by Hikvision or Ubiquiti.

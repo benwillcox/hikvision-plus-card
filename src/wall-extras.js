@@ -40,13 +40,14 @@
  *      door and records it when it rings): its pill plays from the ring.
  *  10. Privacy blur for screenshots: add ?blur to the page address and every
  *      camera picture and photo is blurred, while the wall itself stays sharp.
- *  11. Replays in browsers without built-in HLS (Firefox, desktop Chrome):
+ *  11. Replays in supported browsers (including Firefox and Edge):
  *      played from the recorder's fast download instead of its real-time
  *      playback stream, so the video stays well ahead instead of arriving one
  *      keyframe-gap (often 2 s) at a time and skipping. On iPhone / iPad (iOS
  *      17.1+) the same, behind the card option `apple_fast_replays: true`: the
  *      page fetches the download itself and feeds it to Safari's
  *      ManagedMediaSource, relabelling H.265 from hev1 to hvc1 on the way.
+ *      Desktop Chrome uses the real-time MP4 route for faster startup.
  *  12. Tapping a detection scrolls the page back up to the picture when it
  *      is out of view (phones, where the list sits under the video).
  *
@@ -115,7 +116,7 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
         top = box.top + window.scrollY;
       }
       const room = Math.floor(visible - top - 6);
-      const natural = Math.floor((stage.clientWidth * 9) / 16);
+      const natural = Math.floor(((stage.parentElement.clientWidth - 8) * 9) / 16);
       host.style.setProperty("--flx-pic-h", `${Math.max(140, Math.min(room, natural))}px`);
     };
 
@@ -131,20 +132,19 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
       .flx-ptzrow > .fl-presets { position: relative; flex: none; margin-left: auto; }
       .flx-ptzrow .fl-preset-btn { height: 40px; }
       .flx-ptzrow .fl-preset-list { position: absolute; right: 0; bottom: calc(100% + 6px); z-index: 5; }
-      /* Phone on its side: one column, the picture as tall as there is room
-         for, the video centred in it, and the controls in the dark space
-         either side of the video. */
+      /* Phone on its side: centre the picture within the available height. */
       @media (max-height: 500px) {
         :host([wall]) ha-card { flex-direction: column; }
         :host([wall]) .fl-rail, :host([wall]) .fl-sum, :host([wall]) .fl-headinfo, .flx-clock { display: none; }
         :host([wall]) .modes { display: inline-flex; }
         :host([wall]) .fl-main { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-        :host([wall]) .fl-main > .stage {
-          grid-column: 1 / -1; grid-row: auto; aspect-ratio: auto;
-          height: var(--flx-pic-h, auto); border-radius: 6px;
+        :host([wall]) .fl-main > .stage:not(.fl-full) {
+          grid-column: 1 / -1; grid-row: auto; width: 100%; height: auto;
+          max-width: calc(var(--flx-pic-h, 9999px) * 16 / 9);
+          justify-self: center; border-radius: 6px;
         }
         :host([wall]) .fl-main > .stage:not(.fl-full) > :is(advanced-camera-card, video) {
-          width: min(100%, calc(var(--flx-pic-h, 9999px) * 16 / 9)); height: 100%; margin: 0 auto;
+          width: 100%; height: 100%; margin: 0 auto;
         }
         :host([wall]) .fl-side { width: auto; }
         :host([wall]) .fl-side-list { position: static; max-height: 320px; }
@@ -175,20 +175,17 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
       }
       .flx-chip {
         flex: none; width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center;
-        color: #fff; background: linear-gradient(140deg, color-mix(in srgb, var(--fl-accent) 92%, #fff 8%),
-          color-mix(in srgb, var(--fl-accent) 55%, #000 45%));
-        box-shadow: 0 6px 16px -8px color-mix(in srgb, var(--fl-accent) 80%, transparent),
-          inset 0 1px 0 rgba(255,255,255,.22);
+        color: var(--fl-accent); background: var(--fl-raised-2);
       }
       .flx-chip svg { width: 19px; height: 19px; fill: currentColor; display: block; }
       .flx-titletext { display: flex; flex-direction: column; min-width: 0; line-height: 1.12; }
       .flx-name {
-        font-size: 19px; font-weight: 700; letter-spacing: -.015em; color: var(--primary-text-color, #fff);
+        font-size: 18px; font-weight: 500; color: var(--fl-text);
         white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
       }
       .flx-sub {
         display: flex; align-items: center; gap: 6px; margin-top: 3px;
-        font-size: 10.5px; font-weight: 700; letter-spacing: .09em; text-transform: uppercase;
+        font-size: 11px; font-weight: 500; letter-spacing: .03em; text-transform: uppercase;
         color: var(--fl-muted, #8a93a6); white-space: nowrap;
       }
       .flx-sub i { width: 6px; height: 6px; border-radius: 50%; background: var(--fl-live, #ff5a52); flex: none; }
@@ -210,11 +207,11 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
         .flx-side-tab {
           position: absolute; top: 50%; right: 250px; z-index: 6; transform: translateY(-50%);
           width: 18px; height: 64px; padding: 0; border: 0; border-radius: 10px 0 0 10px; cursor: pointer;
-          display: grid; place-items: center; color: rgba(255,255,255,.8);
-          background: rgba(20,23,31,.9); box-shadow: -4px 0 14px -6px rgba(0,0,0,.6);
+          display: grid; place-items: center; color: var(--fl-muted);
+          background: var(--fl-raised); box-shadow: inset 0 0 0 1px var(--fl-line);
           transition: right .28s cubic-bezier(.2, .8, .2, 1), background .2s; touch-action: none;
         }
-        .flx-side-tab:hover { background: rgba(32,36,47,.96); }
+        .flx-side-tab:hover { background: var(--fl-raised-2); color: var(--fl-accent); }
         .flx-side-tab::before { content: ""; position: absolute; inset: -10px -4px -10px -18px; }
         .flx-side-tab svg { width: 14px; height: 14px; fill: currentColor; transition: transform .28s; }
         :host([wall][side-off]) .flx-side-tab { right: 0; }
@@ -243,17 +240,17 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
           position: absolute; z-index: 6; left: calc((100% - var(--flx-side-w, 250px)) / 2);
           bottom: calc(var(--flx-tl-h, 78px) - 3px); transform: translateX(-50%);
           width: 48px; height: 14px; padding: 0; border: 0; border-radius: 8px; cursor: pointer;
-          display: grid; place-items: center; color: rgba(255,255,255,.8);
-          background: rgba(20,23,31,.95); box-shadow: 0 2px 10px -4px rgba(0,0,0,.7);
+          display: grid; place-items: center; color: var(--fl-muted);
+          background: var(--fl-raised); box-shadow: inset 0 0 0 1px var(--fl-line);
           transition: bottom .28s cubic-bezier(.2, .8, .2, 1), left .28s cubic-bezier(.2, .8, .2, 1),
             width .28s, border-radius .28s, background .2s;
           touch-action: none;
         }
         :host([wall][tl-off]) .flx-tl-tab {
           bottom: 0; width: 64px; height: 16px; border-radius: 10px 10px 0 0;
-          box-shadow: 0 -4px 14px -6px rgba(0,0,0,.6);
+          box-shadow: inset 0 0 0 1px var(--fl-line);
         }
-        .flx-tl-tab:hover { background: rgba(32,36,47,.98); color: #fff; }
+        .flx-tl-tab:hover { background: var(--fl-raised-2); color: var(--fl-accent); }
         .flx-tl-tab::before { content: ""; position: absolute; inset: -12px -10px -6px -10px; }
         .flx-tl-tab svg { width: 14px; height: 14px; fill: currentColor; transform: rotate(90deg); transition: transform .28s; }
         :host([wall][tl-off]) .flx-tl-tab svg { transform: rotate(-90deg); }
@@ -277,12 +274,12 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
         position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
         display: inline-flex; align-items: center; gap: 3px; padding: 3px 7px 3px 5px;
         border-radius: 999px; font-size: 10.5px; font-weight: 700; letter-spacing: .04em;
-        color: #fff; background: rgba(255,255,255,.1); box-shadow: inset 0 0 0 1px rgba(255,255,255,.14);
+        color: var(--fl-text); background: var(--fl-raised); box-shadow: inset 0 0 0 1px var(--fl-line);
         cursor: pointer; transition: background .15s;
       }
       .flx-ev-ptz svg { width: 12px; height: 12px; fill: currentColor; }
       .flx-ev-ptz::before { content: ""; position: absolute; inset: -12px -8px -12px -10px; }
-      .flx-ev-ptz:hover, .flx-ev-ptz:focus-visible { background: var(--fl-accent, #3b82f6); outline: none; }
+      .flx-ev-ptz:hover, .flx-ev-ptz:focus-visible { background: var(--fl-raised-2); color: var(--fl-accent); outline: 2px solid var(--fl-accent); }
       /* 6. Layout switch: Focus / Grid / Single, beside Live / History. */
       .flx-lm { margin-right: 8px; }
       .flx-lm button { width: 36px; padding: 0 !important; display: grid; place-items: center; }
@@ -319,20 +316,20 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
       .tile.fl-recording > .flx-rec { display: block; }
       .tile.fl-recording:has(> .flx-rec)::after { display: none; }
 
-      /* Fill the screen (wide screens): the wall is exactly as tall as the room
-         under the page header. The number of tile columns is picked so the
-         natural 16:9 layout comes closest to that room (3 to 7 columns); the camera rows then
-         share the small remainder, so there is no gap at the bottom and tiles
-         are only slightly cropped. The big picture is always shown whole. */
+      /* Fill the available height without stretching the camera pictures. */
       :host([wall][flx-fill]) ha-card { height: var(--flx-fill-h); }
       :host([wall][flx-fill]) .fl-main {
         grid-template-columns: repeat(var(--flx-cols, 5), minmax(0, 1fr));
-        grid-template-rows: var(--flx-rows); align-content: stretch;
+        grid-template-rows: var(--flx-rows); align-content: start;
       }
-      :host([wall][flx-fill]) .fl-main > .stage,
-      :host([wall][flx-fill]) .fl-main .tile,
-      :host([wall][flx-fill]) .fl-main .fl-sum { aspect-ratio: auto; height: auto; min-height: 0; }
-      :host([wall][flx-fill]) .fl-main > .stage { overflow: hidden; }
+      :host([wall][flx-fill]) .fl-main > .stage:not(.fl-full),
+      :host([wall][flx-fill]) .fl-main .tile {
+        aspect-ratio: 16 / 9; width: 100%; height: auto; min-height: 0; align-self: start;
+      }
+      :host([wall][flx-fill][lm="single"]) .fl-main > .stage:not(.fl-full) {
+        max-width: calc(var(--flx-single-h) * 16 / 9); justify-self: center;
+      }
+      :host([wall][flx-fill]) .fl-main .fl-sum { height: auto; min-height: 0; }
       /* ---- polish: tiles ---------------------------------------------------
          The name sits on a soft fade at the foot of the picture instead of a
          box laid over it; counts and REC are small frosted chips; a tile
@@ -390,8 +387,7 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
       :host([wall]) .tile.active {
         display: block;
         outline: 2px solid var(--fl-accent); outline-offset: -2px;
-        box-shadow: 0 0 0 4px color-mix(in srgb, var(--fl-accent) 26%, transparent),
-          0 12px 28px -12px color-mix(in srgb, var(--fl-accent) 70%, transparent);
+        box-shadow: 0 0 0 2px color-mix(in srgb, var(--fl-accent) 20%, transparent);
       }
       :host([wall]) .tile::before {
         content: ""; position: absolute; inset: 0; z-index: 2; pointer-events: none; border-radius: inherit;
@@ -435,10 +431,7 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
 
       /* ---- polish: the PTZ dock and Views -----------------------------------
          Same raised material as the joystick, so the controls read as a set. */
-      .flx-ptzrow {
-        background: linear-gradient(180deg, color-mix(in srgb, var(--fl-panel) 100%, #fff 2%), var(--fl-panel));
-        padding: 12px 14px;
-      }
+      .flx-ptzrow { background: var(--fl-panel); padding: 12px 14px; }
       :host([wall]) .fl-preset-btn {
         height: 40px; padding: 0 14px 0 12px; gap: 7px; color: #fff;
         background: linear-gradient(180deg, rgba(40,45,57,.94), rgba(17,20,27,.96));
@@ -463,13 +456,14 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
       /* 5. PERSON / VEHICLE while an event is being recorded: a chip just above
          the tile's name, and one above LIVE / RECORDING on the big picture. */
       :host([wall]) .flx-tag {
+        --fl-person: #6ee7a8; --fl-vehicle: #ffc15e;
         position: absolute; left: 8px; bottom: 30px; z-index: 3; pointer-events: none;
         display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px 2px 5px; border-radius: 999px;
-        background: var(--flx-kind); color: #0b0d12; box-shadow: 0 2px 8px rgba(0,0,0,.35);
+        background: rgba(16,19,26,.84); color: #fff;
         font-size: 10.5px; font-weight: 700; letter-spacing: .04em; line-height: 1.35; text-transform: uppercase;
         animation: flx-tag-in .35s cubic-bezier(.34,1.56,.64,1) both;
       }
-      :host([wall]) .flx-tag svg { fill: currentColor !important; }
+      :host([wall]) .flx-tag svg { fill: var(--flx-kind) !important; }
       :host([wall]) .stage > .fl-status > .flx-tag {
         position: static; font-size: 11.5px; padding: 4px 10px 4px 8px; gap: 5px;
       }
@@ -1056,9 +1050,10 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
         }
         const width = main.clientWidth - 8; // .fl-main side padding
         if (layout === "single") {
-          // One camera: the big picture takes the whole width and height.
+          // One camera: use the available space without stretching the picture.
           host.style.setProperty("--flx-cols", "5");
           host.style.setProperty("--flx-fill-h", `${room}px`);
+          host.style.setProperty("--flx-single-h", `${Math.max(0, room - fixed)}px`);
           host.style.setProperty("--flx-rows", "auto repeat(3, minmax(0, 1fr))");
           placeSum(main, tiles, 5, layout);
           host.setAttribute("flx-fill", "");
@@ -1073,7 +1068,7 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
             if (cell < 170) continue;
             const rows = Math.ceil(cells / columns);
             const natural = fixed + rows * ((cell * 9) / 16) + (rows - 1) * GAP;
-            if (natural <= room && (!pick || natural > pick.natural)) pick = { columns, rows, natural };
+            if (natural <= room && (!pick || natural > pick.natural)) pick = { columns, rows, natural, cell };
           }
           if (!pick || room < 360) {
             giveUp();
@@ -1081,7 +1076,7 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
           }
           host.style.setProperty("--flx-cols", String(pick.columns));
           host.style.setProperty("--flx-fill-h", `${room}px`);
-          host.style.setProperty("--flx-rows", `auto repeat(${pick.rows}, minmax(0, 1fr))`);
+          host.style.setProperty("--flx-rows", `auto repeat(${pick.rows}, ${pick.cell * 9 / 16}px)`);
           placeSum(main, tiles, pick.columns, layout);
           host.setAttribute("flx-fill", "");
           return;
@@ -1093,7 +1088,7 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
           if (cell < 170) continue; // tiles this small: better to scroll
           const rows = Math.max(3, Math.ceil((9 + tiles) / columns));
           const natural = fixed + rows * ((cell * 9) / 16) + (rows - 1) * GAP;
-          if (natural <= room && (!best || natural > best.natural)) best = { columns, rows, natural };
+          if (natural <= room && (!best || natural > best.natural)) best = { columns, rows, natural, cell };
         }
         if (!best || room < 360) {
           giveUp();
@@ -1101,7 +1096,7 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
         }
         host.style.setProperty("--flx-cols", String(best.columns));
         host.style.setProperty("--flx-fill-h", `${room}px`);
-        host.style.setProperty("--flx-rows", `auto repeat(${best.rows}, minmax(0, 1fr))`);
+        host.style.setProperty("--flx-rows", `auto repeat(${best.rows}, ${best.cell * 9 / 16}px)`);
         placeSum(main, tiles, best.columns);
         host.setAttribute("flx-fill", "");
       } catch (err) {
@@ -2000,10 +1995,14 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
     const NATIVE_HLS = !!document.createElement("video").canPlayType("application/vnd.apple.mpegurl");
     // Desktop Chrome / Edge now report native HLS too (Chrome 156: "maybe"),
     // but play the download as a plain <video src> like Firefox does. Apple
-    // means Safari and every iOS browser / web view. Android also reports HLS
-    // and stays on its old route until the fast one is tested there.
+    // means Safari and every iOS browser / web view. Android uses the paced
+    // MP4 route rather than native HLS or the fast download.
     const APPLE = NATIVE_HLS && navigator.vendor === "Apple Computer, Inc.";
-    const PLAIN_FAST = !NATIVE_HLS || (!APPLE && !/Android/.test(navigator.userAgent));
+    const PLAIN_FAST = !/Android/.test(navigator.userAgent) && (!NATIVE_HLS || !APPLE);
+    // Desktop Chrome uses the paced route for faster startup; Save remains available.
+    const CHROME_PACED = navigator.vendor === "Google Inc." &&
+      /Chrome\//.test(navigator.userAgent) &&
+      !/Android|Edg\/|OPR\//.test(navigator.userAgent);
     // iPhone / iPad: Safari will not play the download as a plain <video src>
     // (no byte ranges, H.265 labelled hev1), but it plays the same fragmented
     // MP4 through ManagedMediaSource (iOS 17.1+) once the label says hvc1.
@@ -2272,8 +2271,10 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
           const fast = this._downloadUrl;
           this._flxMmsNext = null;
           if (this._flxPaceNext && url && /\/clip\//.test(url)) {
-            this._flxPaceNext = false; // this one clip on the paced stream (see the fallback)
-          } else if ((PLAIN_FAST || appleFast(this)) && url && fast && fast !== url && /\/clip\//.test(url)) {
+            this._flxPaceNext = false;
+            this._flxPaceFor = fast;
+          } else if (((PLAIN_FAST && !CHROME_PACED) || appleFast(this)) && url && fast && fast !== url &&
+              fast !== this._flxPaceFor && /\/clip\//.test(url)) {
             this._flxFastFor = { clip: url, fast };
             this._playbackUrl = fast;
             // The card's <video src> for this one goes through mmsPlay (see _absolute).

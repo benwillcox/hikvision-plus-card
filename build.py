@@ -1,4 +1,4 @@
-"""Build dist/ultimate-nvr-card.js from src/.
+"""Build dist/hikvision-plus-card.js from src/.
 
     python build.py
 
@@ -6,8 +6,8 @@ One module, in this order:
   1. joystick.js    the PTZ joystick (arcane-ptz-joystick, defined only if
                     another copy has not been loaded already)
   2. base-card.js   the recorder card from techmarkai/hikvision-nvr-ha (MIT),
-                    renamed to ultimate-nvr-card so it never clashes with the
-                    integration's own hikvision-nvr-card
+                    renamed to hikvision-plus-card so it never clashes with the
+                    integration's own hikvision-plus-basic-card
   3. fast-live.js   live player, gestures, timeline and the wall layout
   4. wall-extras.js PTZ placement, rings, clock, REC buttons, event tags
   5. ultimate.js    defaults, zero config, joystick through the integration
@@ -25,11 +25,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 SRC = ROOT / "src"
-OUT = ROOT / "dist" / "ultimate-nvr-card.js"
+OUT = ROOT / "dist" / "hikvision-plus-card.js"
 VERSION = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))["version"]
 
 OLD_TAG = "hikvision-nvr-card"
-NEW_TAG = "ultimate-nvr-card"
+NEW_TAG = "hikvision-plus-card"
 # The tag, but not inside this card's own name ("ultimate-hikvision-nvr-card").
 OLD_TAG_RE = re.compile(r"(?<!ultimate-)hikvision-nvr-card")
 
@@ -53,7 +53,7 @@ def base_card() -> str:
         s,
     )
     assert n == 1, "version line not found"
-    s = s.replace("HIKVISION-NVR-CARD", "ULTIMATE-NVR-CARD")
+    s = s.replace("HIKVISION-NVR-CARD", "HIKVISION-PLUS-CARD")
     return OLD_TAG_RE.sub(NEW_TAG, s)
 
 
@@ -70,8 +70,10 @@ def main() -> None:
         ("ultimate.js", layer("ultimate.js")),
     ]
     header = (
-        f"/*! Ultimate Hikvision NVR card {VERSION}\n"
-        " * https://github.com/deekay2153/ultimate-hikvision-nvr-card\n"
+        f"/*! Hikvision Plus Card {VERSION}\n"
+        " * https://github.com/benwillcox/hikvision-plus-card\n"
+        " * Based on Ultimate Hikvision NVR card by deekay2153\n"
+        " * (https://github.com/deekay2153/ultimate-hikvision-nvr-card, MIT).\n"
         " * MIT licence. Contains the Hikvision NVR card by techmarkai\n"
         " * (https://github.com/techmarkai/hikvision-nvr-ha, MIT) and the Arcane PTZ\n"
         " * joystick (https://github.com/deekay2153/arcane-ptz-joystick, MIT).\n"
