@@ -78,7 +78,10 @@ def main() -> None:
         " * (https://github.com/techmarkai/hikvision-nvr-ha, MIT) and the Arcane PTZ\n"
         " * joystick (https://github.com/deekay2153/arcane-ptz-joystick, MIT).\n"
         " * Not affiliated with or endorsed by Hikvision.\n"
-        " */\n"
+        " *\n"
+        + "".join(f" * {line}\n" if line else " *\n"
+                  for line in (ROOT / "LICENSE").read_text(encoding="utf-8").splitlines())
+        + " */\n"
     )
     # Each part keeps its own scope: the sources share top-level names (API,
     # clamp, ...) that would clash in one module.

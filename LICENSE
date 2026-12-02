@@ -3,6 +3,7 @@ MIT License
 Copyright (c) 2026 deekay2153
 Copyright (c) 2026 techmarkai (the Hikvision NVR card in src/base-card.js, from
 https://github.com/techmarkai/hikvision-nvr-ha)
+Copyright (c) 2026 benwillcox (Hikvision Plus Card contributions)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
