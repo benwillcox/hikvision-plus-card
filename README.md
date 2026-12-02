@@ -1,6 +1,6 @@
 # Hikvision Plus Card
 
-<p align="center"><img src="docs/wall.jpg" alt="The camera wall: one big live picture, live tiles for every other camera, a 24-hour bar of people and vehicles, and today's detections down the side"><br><sub>A real wall, with the camera pictures blurred by the card's own screenshot mode.</sub></p>
+<p align="center"><img src="docs/wall.jpg" alt="The camera wall with simulated cameras and detections"><br><sub>Card preview with simulated cameras and detections.</sub></p>
 
 **Sick of the boring Hikvision layout and its limits?** This card turns your Hikvision recorder into a modern camera wall inside Home Assistant, with abilities Hik-Connect and iVMS never had. Inspired by UniFi Protect, built for Hikvision. No cloud, no extra app: it talks to your recorder on your own network.
 
@@ -14,7 +14,7 @@
 | | |
 |---|---|
 | **A live wall that fills the screen** | One big live picture, every other camera as a live tile beside it. Tap a tile and it swaps in instantly. On a tablet or PC it lays itself out to fill the screen whether you have 3 cameras or 18: **Focus**, **Grid** or **Single** at a tap. |
-| **Every person and vehicle of the day** | Green for people, amber for vehicles, on a 24-hour bar under the live wall. The detections list down the side shows today's people and vehicles across every camera, each with a photo. Tap one and you're watching that moment. |
+| **Person and vehicle detections** | Green for people, amber for vehicles, on a 24-hour bar under the live wall. The detection list shows available events and photos; tap one to watch that moment. |
 | **History that's quick to use** | Play or pause any moment straight from the recorder's disks: day stepper, previous / next event, ±10 s, a zoomable timeline, and saving a clip. |
 | **A PTZ you can actually drive** | A joystick that moves in any direction and speed, hold to zoom, **tap the picture to aim the camera there**, and your camera's named presets as saved views. |
 | **PERSON / VEHICLE tags** | Pop up on a camera's tile while the recorder is recording something on it. |
@@ -28,9 +28,17 @@
 <p align="center">
   <img src="docs/ptz.jpg" width="300" alt="Joystick, tap-to-aim and zoom on the big picture">
   &nbsp;&nbsp;
-  <img src="docs/detections.jpg" width="230" alt="Today's detections with photos and the PTZ button">
+  <img src="docs/detections.jpg" width="230" alt="Simulated detections with placeholder pictures">
 </p>
 <p align="center"><img src="docs/timeline.jpg" alt="The 24-hour bar: green for people, amber for vehicles, the red Live marker at now"></p>
+<p align="center"><sub>PTZ controls, detections and timeline shown with simulated data.</sub></p>
+
+## What Hikvision Plus Card changes
+
+The card builds on [Ultimate Hikvision NVR card](https://github.com/deekay2153/ultimate-hikvision-nvr-card),
+using the renamed Hikvision Plus integration and adding Home Assistant theme
+styling, 16:9 camera pictures, play / pause controls and updated playback
+behaviour. See [Acknowledgements](#acknowledgements) for the project's origins.
 
 ## Requirements
 
@@ -38,6 +46,11 @@
 - **[Hikvision Plus](https://github.com/benwillcox/hikvision-plus)**, the integration that talks to the recorder and cameras.
 - **[Advanced Camera Card](https://github.com/dermotduffy/advanced-camera-card)**, which plays the live video.
 - Home Assistant 2025.2 or newer. go2rtc is optional (faster starts, see [Options](#options)).
+
+An NVR is still required for channel discovery and recordings. Direct camera
+alerts can provide classifications when the NVR itself lacks AcuSense smart
+search; see the [integration's camera detection setup](https://github.com/benwillcox/hikvision-plus#acusense-camera-detections-without-an-acusense-nvr)
+for camera connectivity, alert and photo limitations.
 
 ## Install
 
@@ -52,7 +65,7 @@ This card uses the `hikvision_plus` integration and its API; it is not compatibl
 with the old `hikvision_nvr` domain. Existing dashboards must be updated to use
 the new card type and resource when migrating.
 
-**Manual:** download `hikvision-plus-card.js` from the [latest release](https://github.com/benwillcox/hikvision-plus-card/releases/latest), put it in `config/www/`, and add `/local/hikvision-plus-card.js` under *Settings → Dashboards → ⋮ → Resources* as a **JavaScript module**.
+**Manual:** download [`dist/hikvision-plus-card.js`](https://github.com/benwillcox/hikvision-plus-card/blob/main/dist/hikvision-plus-card.js) from the desired branch or release tag, put it in `config/www/`, and add `/local/hikvision-plus-card.js` under *Settings → Dashboards → ⋮ → Resources* as a **JavaScript module**.
 
 ## Set up
 
@@ -152,7 +165,7 @@ Photos are never deleted unless you ask: with `ring_photo_days: 14`, a wall open
 |---|---|
 | The big picture stays black | The camera's main stream is probably H.265 and the browser can't decode it. Switch that stream to H.264 on the recorder, or use a browser with hardware H.265 (Safari, Edge). |
 | Live video freezes after a few seconds in Firefox | Turn **H.265+ / Smart Codec** off for that stream on the recorder (plain H.265 is fine). |
-| No person / vehicle dots | The recorder needs AcuSense (smart search), and the camera's smart events must be switched on in the recorder. |
+| No person / vehicle dots | Check the [camera detection setup](https://github.com/benwillcox/hikvision-plus#acusense-camera-detections-without-an-acusense-nvr) for direct alerts, or disable direct detections to use a compatible recorder's smart search. |
 | The PTZ has no dots but you know it saw people | Twin-lens cameras file detections under the panoramic lens. Check `ptz.linked` points at it. |
 | The card doesn't appear after an update | Hard-refresh the browser (Ctrl+Shift+R), or *Settings → Reset frontend cache* in the app. |
 | Replays on iPhone / iPad take a while | Turn on `apple_fast_replays: true`. Without it, 10-20 s to start is normal: that's Home Assistant's streaming route. |
@@ -185,9 +198,10 @@ use the speaker button to enable sound.
 |---|---|---|
 | 10-channel Hikvision NVR (AcuSense) | dual-lens PTZ, bullets and turrets (H.265 main, H.264 sub), HiLook turret | Chrome, Edge, Firefox (PC); Safari / HA app (iPhone, iPad) |
 
-That is one install. Other models should work as far as their firmware offers
-the same ISAPI features; please open an issue with your model and firmware
-either way.
+That is an Ultimate Hikvision NVR card test installation. For the Hikvision Plus
+direct-detection test hardware, see the [integration's camera detection setup](https://github.com/benwillcox/hikvision-plus#acusense-camera-detections-without-an-acusense-nvr).
+Other models should work as far as their firmware offers the same ISAPI
+features; please open an issue with your model and firmware either way.
 
 ## Known limits
 
@@ -207,9 +221,16 @@ either way.
 
 Found a bug or have an idea? [Open an issue](https://github.com/benwillcox/hikvision-plus-card/issues).
 
+## Acknowledgements
+
+Thanks to [deekay2153](https://github.com/deekay2153/ultimate-hikvision-nvr-card)
+for Ultimate Hikvision NVR card, which this card builds on, and to
+[techmarkai](https://github.com/techmarkai/hikvision-nvr-ha) for the original
+Hikvision NVR integration and card, on which the Ultimate projects were based.
+This project also includes deekay2153's
+[Arcane PTZ joystick](https://github.com/deekay2153/arcane-ptz-joystick).
+
 ## Licence
 
-MIT. Based on [Ultimate Hikvision NVR card](https://github.com/deekay2153/ultimate-hikvision-nvr-card) by deekay2153. Contains the Hikvision NVR card by
-[techmarkai](https://github.com/techmarkai/hikvision-nvr-ha) (MIT) and the
-[Arcane PTZ joystick](https://github.com/deekay2153/arcane-ptz-joystick) (MIT).
+MIT — see [LICENSE](LICENSE) for the retained copyright and licence notices.
 Not affiliated with or endorsed by Hikvision or Ubiquiti.
