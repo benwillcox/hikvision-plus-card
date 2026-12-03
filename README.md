@@ -133,6 +133,7 @@ ptz:
 - **Full screen:** tap the big picture. In full screen, swipe left / right for the next camera, pinch or scroll to zoom (double-tap resets), and tap to mute or unmute.
 - **Aim the PTZ:** tap the aim button, then tap the spot in the picture (or draw a box to zoom in to it).
 - **Watch a detection:** tap a dot on the 24-hour bar or a row in the detections list.
+- **Detection counts:** detections of the same kind on the same camera within 20 seconds of the first detection are grouped across counts, timeline markers and lists. History filter counts cover the selected camera and day; tile counts cover today. Markers use the first detection's time and may overlap when zoomed out.
 - **Slide things away:** swipe the detections list to the right, or the 24-hour bar down. Swipe back in from the edge, or tap the little handle. On an iPad use the handles: its screen edges belong to iPadOS.
 
 ## Doorbell photos

@@ -7,6 +7,149 @@ const vm = require("node:vm");
 const source = (name) =>
   fs.readFileSync(path.join(__dirname, "..", "src", name), "utf8");
 
+const detectionHelpers = () => {
+  const text = source("fast-live.js");
+  const start = text.indexOf("  const filterOf =");
+  const end = text.indexOf("  const updateChips =", start);
+  assert.ok(start >= 0 && end > start);
+  return vm.runInNewContext(
+    `${text.slice(start, end)}\n({ chipLabel, countDetections, groupDetections })`,
+    { iconSvg: () => "" }
+  );
+};
+
+test("history chips and camera badges count the same 20-second groups", async () => {
+  const text = source("fast-live.js");
+  const countsStart = text.indexOf("  const loadCounts =");
+  const countsEnd = text.indexOf("  if (proto._loadTimeline", countsStart);
+  assert.ok(countsStart >= 0 && countsEnd > countsStart);
+  const { chipLabel, countDetections, groupDetections } = detectionHelpers();
+  const base = Date.parse("2026-01-01T10:00:00Z");
+  const detections = [
+    { kind: "vehicle", time: base + 30000 },
+    { kind: "person", time: base + 20000 },
+    { kind: "vehicle", time: base },
+    { kind: "vehicle", time: base + 15000 },
+    { kind: "vehicle", time: base + 20000 },
+    { kind: "vehicle", time: base + 90000 },
+    { kind: "person", time: base },
+    { kind: "person", time: base + 20001 },
+  ];
+  assert.match(chipLabel({ _detections: detections }, "vehicle"), /class="fl-n">3</);
+  assert.match(chipLabel({ _detections: detections }, "person"), /class="fl-n">2</);
+  assert.equal(chipLabel({ _detections: detections }, "all"), "All");
+  const channels = groupDetections([
+    { ch: 1, kind: "vehicle", time: base },
+    { ch: 2, kind: "vehicle", time: base },
+    { ch: 1, kind: "vehicle", time: base + 20000 },
+  ]);
+  assert.equal(channels.length, 2);
+
+  const host = {
+    _device: { id: "recorder" },
+    _channels: [{ id: 1 }],
+    _api: async () => ({
+      detections: detections.map((d) => ({ ...d, time: new Date(d.time).toISOString() })),
+    }),
+  };
+  const loadCounts = vm.runInNewContext(`${text.slice(countsStart, countsEnd)}\nloadCounts`, {
+    countDetections, isWall: () => true, entryFor: () => ({}), hook() {},
+    applyActivity() {}, wallData() {},
+  });
+  await loadCounts(host);
+  assert.equal(host._counts[1].vehicle, 3);
+  assert.equal(host._counts[1].person, 2);
+});
+
+test("timeline renders groups at the first detection time", () => {
+  const text = source("fast-live.js");
+  const start = text.indexOf("    rulerHtml = (s) => {");
+  const end = text.lastIndexOf("    };", text.indexOf("  // Filter chips", start));
+  assert.ok(start >= 0 && end > start);
+  const ruler = vm.runInNewContext(
+    `let rulerHtml;\n${text.slice(start, end + "    };".length)}\nrulerHtml`,
+    { window: { innerWidth: 1000 }, skyGradient: () => "", iconSvg: () => "",
+      clock: () => "", groupDetections: detectionHelpers().groupDetections }
+  );
+  const detections = [
+    { kind: "person", time: 36000000 },
+    { kind: "person", time: 36015000 },
+    { kind: "person", time: 36020000 },
+    { kind: "person", time: 36030000 },
+    { kind: "vehicle", time: 36001000 },
+  ];
+  const settings = { dayStart: 0, dayEnd: 86400000, view: { from: 0, to: 1 }, detections };
+  const html = ruler(settings);
+  const people = [...html.matchAll(/class="fl-pin person" style="left:([^%]+)%"/g)];
+  assert.equal(people.length, 2);
+  assert.notEqual(people[0][1], people[1][1]);
+  assert.equal((html.match(/class="fl-pin vehicle"/g) || []).length, 1);
+  assert.equal((ruler({ ...settings, filter: "vehicle" }).match(/class="fl-pin /g) || []).length, 1);
+});
+
+test("detection list groups events without dropping groups without images", () => {
+  const text = source("fast-live.js");
+  const start = text.indexOf("  function paintSide(host) {");
+  const end = text.indexOf("\n  // The Live timeline:", start);
+  assert.ok(start >= 0 && end > start);
+  const list = {
+    dataset: {}, children: [], querySelectorAll: () => [],
+    appendChild(child) { this.children.push(child); },
+    set innerHTML(value) { if (!value) this.children = []; },
+  };
+  const head = {};
+  const root = { querySelector: (selector) => selector === ".fl-side-list" ? list : head };
+  const detections = Array.from({ length: 45 }, (_, i) => [0, 15000].map((offset) => ({
+    kind: "vehicle", time: 100000 + i * 21000 + offset, picture: null,
+  }))).flat();
+  const host = {
+    _mode: "playback", _selected: 1, _channels: [{ id: 1, name: "Camera" }],
+    _detections: detections, shadowRoot: root,
+  };
+  const createElement = () => ({
+    dataset: {}, classList: { add() {} }, lastChild: {}, addEventListener() {},
+  });
+  const paintSide = vm.runInNewContext(`${text.slice(start, end)}\npaintSide`, {
+    isWall: () => true, filterOf: (value) => value._detectionFilter || "all", iconSvg: () => "",
+    CHIP_WORD_ONE: { person: "Person", vehicle: "Vehicle" }, clock: () => "10:00:00",
+    document: { createElement }, console, groupDetections: detectionHelpers().groupDetections,
+  });
+  paintSide(host);
+  assert.equal(list.children.length, 45);
+  assert.match(list.children[0].innerHTML, /No image/);
+  assert.equal(new Set(list.children.map((row) => row.dataset.key)).size, 45);
+  detections[0].kind = "person";
+  detections[1].kind = "person";
+  host._detectionFilter = "vehicle";
+  paintSide(host);
+  assert.equal(list.children.length, 44);
+  host._mode = "live";
+  host._detLists = { 1: detections };
+  paintSide(host);
+  assert.equal(list.children.length, 45);
+});
+
+test("linked PTZ timeline retains closely spaced detections", async () => {
+  const text = source("wall-extras.js");
+  const start = text.indexOf("    const originalApi = proto._api;");
+  const end = text.indexOf("    // ---- 5. PERSON", start);
+  assert.ok(start >= 0 && end > start);
+  const time = "2026-01-01T10:00:00.000Z";
+  const proto = {
+    _api: async (path) => ({ detections: [{ kind: "person", time, picture: path }] }),
+  };
+  vm.runInNewContext(text.slice(start, end), { proto });
+  const endOfDay = new Date("2026-01-01T23:59:59.000Z");
+  const host = Object.assign(Object.create(proto), {
+    _config: { ptz: { channel: 1, linked: [2] } },
+    _dayEnd: endOfDay,
+  });
+  const day = await host._api(`rec/1/detections?end=${encodeURIComponent(endOfDay.toISOString())}`);
+  assert.equal(day.detections.length, 2);
+  const today = await host._api("rec/1/detections?end=now");
+  assert.equal(today.detections.length, 1);
+});
+
 test("built card registers the new type and uses the renamed integration API", async () => {
   const bundle = fs.readFileSync(
     path.join(__dirname, "..", "dist", "hikvision-plus-card.js"), "utf8"

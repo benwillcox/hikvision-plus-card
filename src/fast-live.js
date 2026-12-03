@@ -207,6 +207,7 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
       box-shadow: none;
     }
     .fl-pin { bottom: 18px; width: 1px; }
+    .fl-tl .fl-pin { z-index: 3; }
     .fl-pin.person { height: 42px; color: var(--fl-person); background: linear-gradient(var(--fl-person), transparent); }
     .fl-pin.vehicle { height: 24px; color: var(--fl-vehicle); background: linear-gradient(var(--fl-vehicle), transparent); }
     .fl-pin::before {
@@ -338,6 +339,7 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
     .fl-main > .fast-strip { display: none !important; }
     :host([wall]) .modes { display: none; }
     :host([wall]) .timeline { height: 76px; }
+    .fl-tl .timeline, :host([wall]) .fl-tl .timeline { height: 108px; }
     :host([wall]) .fl-tl { margin: 2px 0 0; }
     :host([wall]) .fl-deck { padding: 6px 6px 2px; }
     :host([wall]) .fast-filter { padding: 6px 0 0; }
@@ -366,6 +368,10 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
     .fl-ev:hover { background: var(--fl-raised); }
     .fl-ev.fl-picked { background: var(--fl-raised-2); box-shadow: inset 3px 0 0 var(--fl-accent); }
     .fl-ev img { grid-row: span 2; width: 76px; height: 43px; object-fit: cover; border-radius: 5px; background: #000; display: block; }
+    .fl-no-picture {
+      grid-row: span 2; width: 76px; height: 43px; border-radius: 5px;
+      display: grid; place-items: center; background: var(--fl-panel); color: var(--fl-muted); font-size: 11px;
+    }
     .fl-ev-what { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; align-self: end; }
     .fl-ev-meta { font-size: 12px; color: var(--fl-muted); align-self: start; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .fl-side-empty { margin: 8px 6px; color: var(--fl-muted); font-size: 13px; }
@@ -1197,9 +1203,33 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
   const filterOf = (host) => host._detectionFilter || "all";
   const CHIP_WORD = { person: "People", vehicle: "Vehicles" };
   const CHIP_WORD_ONE = { person: "Person", vehicle: "Vehicle" };
+  const groupDetections = (detections) => {
+    const groups = [];
+    const starts = new Map();
+    for (const detection of [...detections].sort((a, b) => a.time - b.time)) {
+      const { ch, kind, time } = detection;
+      if (kind !== "person" && kind !== "vehicle") {
+        groups.push(detection);
+        continue;
+      }
+      if (!starts.has(ch)) starts.set(ch, {});
+      const last = starts.get(ch);
+      if (last[kind] !== undefined && time - last[kind] <= 20000) continue;
+      last[kind] = time;
+      groups.push(detection);
+    }
+    return groups;
+  };
+  const countDetections = (detections) => {
+    const counts = { person: 0, vehicle: 0 };
+    for (const { kind } of groupDetections(detections)) {
+      if (kind === "person" || kind === "vehicle") counts[kind] += 1;
+    }
+    return counts;
+  };
   const chipLabel = (host, id) => {
     if (id === "all") return "All";
-    const count = (host._detections || []).filter((d) => d.kind === id).length;
+    const count = countDetections(host._detections || [])[id];
     return (
       iconSvg(id, 18, false) +
       `<span class="fl-wide">${CHIP_WORD[id]}</span><span class="fl-n">${count}</span>`
@@ -1287,25 +1317,9 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
       if (host._stripObserver) host._stripObserver.disconnect();
       const filter = filterOf(host);
       const channel = host._selected;
-      // One still per visit: a detection of the same kind that follows the
-      // previous one within the gap is folded into it (the tile keeps a count).
-      const gap = (Number(host._config.snapshot_gap) || 60) * 1000;
-      const lastKept = {};
-      const items = [];
-      for (const d of host._detections || []) {
-        if (!d.picture || (filter !== "all" && d.kind !== filter)) continue;
-        const previous = lastKept[d.kind];
-        if (previous && d.time - previous.last < gap) {
-          previous.last = d.time;
-          previous.item.more += 1;
-          continue;
-        }
-        const item = { ...d, more: 0 };
-        lastKept[d.kind] = { last: d.time, item };
-        items.push(item);
-      }
-      if (items.length > 150) items.splice(0, items.length - 150);
-      items.reverse(); // newest on the left
+      const items = groupDetections(host._detections || [])
+        .filter((d) => filter === "all" || d.kind === filter)
+        .sort((a, b) => b.time - a.time);
       strip.innerHTML = "";
       strip.style.display = items.length ? "flex" : "none";
       // With a mouse: click, hold and drag sideways to scroll the strip.
@@ -1371,8 +1385,10 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
       };
       const loadVisible = () => {
         const view = strip.getBoundingClientRect();
+        if (!view.width || !view.height) return;
         for (const button of strip.children) {
           if (button.dataset.loaded) continue;
+          if (!button.dataset.picture) continue;
           const box = button.getBoundingClientRect();
           if (box.right < view.left - 600 || box.left > view.right + 600) continue;
           button.dataset.loaded = "1";
@@ -1410,13 +1426,12 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
       let current = null;
       for (const detection of items) {
         const button = document.createElement("button");
-        button.dataset.picture = detection.picture;
+        if (detection.picture) button.dataset.picture = detection.picture;
         button.className = "fl-thumb";
+        if (!detection.picture) button.title = "No image available";
         button.innerHTML =
           '<img alt="" draggable="false">' +
-          `<span>${iconSvg(detection.kind, 14, false)}${clock(detection.time)}${
-            detection.more ? ` +${detection.more}` : ""
-          }</span>`;
+          `<span>${iconSvg(detection.kind, 14, false)}${clock(detection.time)}</span>`;
         button.addEventListener("click", () =>
           host._playFrom(new Date(detection.time - 5000))
         );
@@ -1517,8 +1532,7 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
 
   // ---- live activity on the tiles ----------------------------------------------
   // A tile is outlined in green while any of its camera's sensors is on, and
-  // carries today's person / vehicle visit counts (detections within a minute
-  // of each other count as one visit).
+  // carries today's person / vehicle grouped detection counts.
   const activitySignature = (host) => {
     const parts = [];
     for (const channel of host._channels || []) {
@@ -1589,21 +1603,13 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
               `?start=${encodeURIComponent(start.toISOString())}` +
               `&end=${encodeURIComponent(new Date().toISOString())}`
           );
-          const counts = { person: 0, vehicle: 0 };
-          const last = { person: 0, vehicle: 0 };
-          for (const d of data.detections || []) {
-            if (counts[d.kind] === undefined) continue;
-            const time = new Date(d.time).getTime();
-            if (time - last[d.kind] > 60000) counts[d.kind] += 1;
-            last[d.kind] = time;
-          }
-          host._counts[channel.id] = counts;
           host._detLists = host._detLists || {};
           host._detLists[channel.id] = (data.detections || []).map((d) => ({
             time: new Date(d.time).getTime(),
             kind: d.kind,
             picture: d.picture || null,
           }));
+          host._counts[channel.id] = countDetections(host._detLists[channel.id]);
           applyActivity(host);
           wallData(host);
         } catch (_) {
@@ -1642,8 +1648,7 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
           const start = this._dayStart;
           const end = this._dayEnd;
           const key = `${this._device.id}/${this._selected}/${start.getTime()}`;
-          const signature = (list) =>
-            `${list.length}/${list.length ? list[list.length - 1].time : 0}`;
+          const signature = (list) => JSON.stringify(list);
           const apply = (list) => {
             if (token !== this._detectionToken) return;
             this._detections = list;
@@ -1754,21 +1759,16 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
           );
         }
 
-        // People and vehicles. Pins that would land on top of each other are
-        // drawn once; zoomed in close, each pin carries its symbol.
+        // People and vehicles. Zoomed in close, each group carries its symbol.
         const filter = s.filter || "all";
         const symbols = visible <= 3;
-        // About ten pixels apart at least, whatever the screen's width.
-        const apart = 1000 / Math.max(320, window.innerWidth - 28);
-        const lastLeft = { person: -99, vehicle: -99 };
-        for (const detection of s.detections || []) {
+        for (const detection of groupDetections(s.detections || [])) {
           const kind = detection.kind;
-          if (lastLeft[kind] === undefined || (filter !== "all" && kind !== filter)) continue;
+          if ((kind !== "person" && kind !== "vehicle") || (filter !== "all" && kind !== filter)) continue;
           const left = pos((detection.time - dayStart) / daySpan);
-          if (left < 0 || left > 100 || left - lastLeft[kind] < apart) continue;
-          lastLeft[kind] = left;
+          if (left < 0 || left > 100) continue;
           parts.push(
-            `<div class="fl-pin ${kind}${symbols ? " icon" : ""}" style="left:${left.toFixed(3)}%">` +
+            `<div class="fl-pin ${kind}${symbols ? " icon" : ""}" style="left:${left.toFixed(6)}%">` +
               `${symbols ? iconSvg(kind, 16, false) : ""}</div>`
           );
         }
@@ -1954,7 +1954,7 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
           if (filter === "all") return; // the card's own Prev / Next
           event.stopImmediatePropagation();
           event.preventDefault();
-          const times = (this._detections || [])
+          const times = groupDetections(this._detections || [])
             .filter((d) => d.kind === filter)
             .map((d) => d.time)
             .sort((a, b) => a - b);
@@ -2735,7 +2735,7 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
   }
 
   // The list down the right: Live = today, every camera; History = the day
-  // and camera being looked at. One row per visit, newest first.
+  // and camera being looked at. One row per group, newest first.
   function paintSide(host) {
     try {
       if (!isWall(host)) return;
@@ -2749,33 +2749,24 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
       let rows = [];
       if (live) {
         for (const ch of Object.keys(host._detLists || {})) {
-          for (const d of host._detLists[ch]) if (d.picture) rows.push({ ...d, ch: Number(ch) });
+          for (const d of host._detLists[ch]) rows.push({ ...d, ch: Number(ch) });
         }
         rows.push(...(host._flRings || [])); // gate / door rings, from wall-extras.js
         head.textContent = "Detections today";
       } else {
         const filter = filterOf(host);
         for (const d of host._detections || []) {
-          if (d.picture && (filter === "all" || d.kind === filter)) rows.push({ ...d, ch: host._selected });
+          if (filter === "all" || d.kind === filter) rows.push({ ...d, ch: host._selected });
         }
         head.textContent = `Detections, ${names[host._selected] || ""}`;
       }
-      rows.sort((a, b) => b.time - a.time);
-      const kept = [];
-      const last = {};
-      for (const row of rows) {
-        const key = `${row.ch}/${row.kind}`;
-        const fold = last[key] !== undefined && last[key] - row.time < 60000;
-        last[key] = row.time;
-        if (fold) continue;
-        kept.push(row);
-        if (kept.length >= 40) break;
-      }
-      const signature = `${host._mode}|${kept.map((r) => `${r.ch}:${r.time}`).join(",")}`;
+      rows = groupDetections(rows).sort((a, b) => b.time - a.time);
+      const signature = `${host._mode}|${JSON.stringify(rows)}`;
       if (list.dataset.signature === signature) return;
       list.dataset.signature = signature;
+      if (host._sideObserver) host._sideObserver.disconnect();
       list.innerHTML = "";
-      if (!kept.length) {
+      if (!rows.length) {
         const empty = document.createElement("p");
         empty.className = "fl-side-empty";
         empty.textContent = live ? "Nothing detected yet today." : "No people or vehicles this day.";
@@ -2788,10 +2779,25 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
         list.querySelectorAll(".fl-ev.fl-picked").forEach((b) => b.classList.remove("fl-picked"));
         button.classList.add("fl-picked");
       };
-      for (const row of kept) {
+      const pendingImages = new Map();
+      const observer = typeof IntersectionObserver === "undefined" ? null : new IntersectionObserver((entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          observer.unobserve(entry.target);
+          const load = pendingImages.get(entry.target);
+          pendingImages.delete(entry.target);
+          if (load) load();
+        }
+      }, { root: list, rootMargin: "200px" });
+      host._sideObserver = observer;
+      const occurrences = new Map();
+      for (const row of rows) {
         const button = document.createElement("button");
         button.className = "fl-ev";
-        button.dataset.key = `${row.ch}:${row.time}`;
+        const key = `${row.ch}:${row.time}`;
+        const occurrence = occurrences.get(key) || 0;
+        occurrences.set(key, occurrence + 1);
+        button.dataset.key = `${key}:${occurrence}`;
         if (host._flPicked === button.dataset.key) button.classList.add("fl-picked");
         button.addEventListener("click", () => pick(button));
         if (row.ring) {
@@ -2800,12 +2806,13 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
           continue;
         }
         button.innerHTML =
-          '<img alt="" draggable="false">' +
+          (row.picture ? '<img alt="" draggable="false">' : '<span class="fl-no-picture">No image</span>') +
           `<span class="fl-ev-what">${iconSvg(row.kind, 16, false)}${CHIP_WORD_ONE[row.kind] || ""}</span>` +
           '<span class="fl-ev-meta"></span>';
-        button.lastChild.textContent = `${names[row.ch] || ""}, ${clock(row.time).slice(0, 5)}`;
+        button.lastChild.textContent = `${names[row.ch] || ""}, ${clock(row.time)}`;
         button.addEventListener("click", () => goHistory(host, row.ch, row.time - 5000));
         list.appendChild(button);
+        if (!row.picture) continue;
         const img = button.firstChild;
         // Refused or missing: forget this address and ask afresh once.
         img.onerror = () => {
@@ -2814,11 +2821,15 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
           signedMap().delete(`${row.ch}/${row.picture}`);
           signPicture(host, row.ch, row.picture).then((url) => (img.src = url), () => {});
         };
-        signPicture(host, row.ch, row.picture)
-          .then((url) => {
-            img.src = url;
-          })
+        const load = () => signPicture(host, row.ch, row.picture)
+          .then((url) => { img.src = url; })
           .catch(() => {});
+        if (observer) {
+          pendingImages.set(img, load);
+          observer.observe(img);
+        } else {
+          load();
+        }
       }
     } catch (_) {
       /* the list is optional */
@@ -2843,7 +2854,7 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
         view: { from: 0, to: 1 },
         blocks: mine ? host._liveBlocks.blocks : [],
         detections: [host._selected, ...(Number(((host._config || {}).ptz || {}).channel) === Number(host._selected) ? host._config.ptz.linked || [] : [])]
-          .flatMap((c) => (host._detLists || {})[c] || []), // a PTZ shows its linked cameras' people too
+          .flatMap((c) => ((host._detLists || {})[c] || []).map((d) => ({ ...d, ch: Number(c) }))), // a PTZ shows its linked cameras' people too
         filter: "all",
         at: new Date(),
         label: "Live",

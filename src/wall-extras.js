@@ -1620,13 +1620,7 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
             const all = [...((mine && mine.detections) || [])];
             for (const data of theirs) all.push(...((data && data.detections) || []));
             all.sort((a, b) => new Date(a.time) - new Date(b.time));
-            const out = [];
-            for (const d of all) {
-              const prev = out[out.length - 1];
-              if (prev && prev.kind === d.kind && Math.abs(new Date(prev.time) - new Date(d.time)) < 3000) continue;
-              out.push(d);
-            }
-            return { ...(mine || {}), detections: out };
+            return { ...(mine || {}), detections: all };
           });
         } catch (_) {
           return own;
