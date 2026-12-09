@@ -2388,16 +2388,14 @@ customElements.whenDefined("hikvision-plus-card").then(() => {
       .join(" ");
   };
 
-  // In full screen the live picture is as large as fits (16:9), in the middle
-  // of the screen both ways, whichever way the screen is turned.
+  // Both players fill the fullscreen box and contain the uncropped picture.
   const fitFull = (host, box, layer) => {
     try {
       const card = layer.card;
       if (!card || !host._fastFull) return;
+      card.style.width = "100%";
+      card.style.height = "100%";
       if (layer.plain) {
-        // A recording is a plain video: it letterboxes and centres itself.
-        card.style.width = "100%";
-        card.style.height = "100%";
         return;
       }
       const boxWidth = box.clientWidth || window.innerWidth;
@@ -2409,8 +2407,6 @@ customElements.whenDefined("hikvision-plus-card").then(() => {
       card.style.position = "absolute";
       card.style.inset = "0";
       card.style.margin = "auto";
-      card.style.width = `${width}px`;
-      card.style.height = `${height}px`;
     } catch (_) {
       /* layout nicety only */
     }
@@ -2684,7 +2680,6 @@ customElements.whenDefined("hikvision-plus-card").then(() => {
       "position:absolute;inset:0;width:auto;height:auto;z-index:1;display:block;" +
       "background:transparent;cursor:pointer;touch-action:manipulation;" +
       "-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none;";
-    if (options && options.passThrough) layer.style.pointerEvents = "none";
 
     const fsButton = document.createElement("button");
     fsButton.className = "fl-fs";
@@ -2739,7 +2734,6 @@ customElements.whenDefined("hikvision-plus-card").then(() => {
     layer.setFull = (full) => {
       layer.style.touchAction = full ? "none" : "manipulation";
       layer.style.cursor = full ? "grab" : "pointer";
-      if (options && options.passThrough) layer.style.pointerEvents = full ? "auto" : "none";
       fsButton.hidden = !!full;
       stage.classList.toggle("fl-full", !!full); // badges make room for the close button
     };
@@ -3017,7 +3011,7 @@ customElements.whenDefined("hikvision-plus-card").then(() => {
         if (player && (!oldLayer || oldLayer.card !== player || oldLayer.parentElement !== stage)) {
           if (oldLayer && oldLayer.isConnected && host._fastFull) host._fastFull.exit();
           if (oldLayer) oldLayer.remove();
-          const layer = makeLayer(host, stage, player, { passThrough: true, noSwap: true });
+          const layer = makeLayer(host, stage, player, { noSwap: true });
           stage._flPlainLayer = layer;
           stage.appendChild(layer);
         }

@@ -18,7 +18,7 @@ const detectionHelpers = () => {
   );
 };
 
-test("fullscreen live picture exposes its fitted bounds for status overlays", () => {
+test("fullscreen live player fills the box and retains fitted status bounds", () => {
   const text = source("fast-live.js");
   const start = text.indexOf("  const fitFull =");
   const end = text.indexOf("  const unfitFull =", start);
@@ -32,9 +32,10 @@ test("fullscreen live picture exposes its fitted bounds for status overlays", ()
     };
     const card = { style: {} };
     fitFull({ _fastFull: {} }, box, { card });
-    const pictureWidth = parseFloat(card.style.width);
-    const pictureHeight = parseFloat(card.style.height);
-    assert.ok(pictureWidth <= width && pictureHeight <= height);
+    assert.equal(card.style.width, "100%");
+    assert.equal(card.style.height, "100%");
+    const pictureWidth = Math.floor(Math.min(width, height * 16 / 9));
+    const pictureHeight = Math.floor(pictureWidth * 9 / 16);
     assert.equal(properties["--fl-full-top"], (height - pictureHeight) / 2);
     assert.equal(properties["--fl-full-right"], (width - pictureWidth) / 2);
   }
@@ -76,7 +77,8 @@ test("plain live player gets a fullscreen layer again when its player changes", 
   });
   await renderPlainLive(host, stage);
   assert.equal(layers.length, 1);
-  assert.equal(layers[0].options.passThrough, true);
+  assert.equal(layers[0].options.noSwap, true);
+  assert.notEqual(layers[0].options.passThrough, true);
   observer();
   assert.equal(layers.length, 1);
 
@@ -92,6 +94,33 @@ test("plain live player gets a fullscreen layer again when its player changes", 
   stage.player = null;
   observer();
   assert.equal(exited, 1);
+});
+
+test("clicking a live picture opens fullscreen", () => {
+  const text = source("fast-live.js");
+  const start = text.indexOf("  const makeLayer =");
+  const end = text.indexOf("  // ---- full screen ", start);
+  assert.ok(start >= 0 && end > start);
+  let entered;
+  const createElement = () => ({
+    style: {}, handlers: {},
+    setAttribute() {},
+    appendChild() {},
+    addEventListener(name, callback) { this.handlers[name] = callback; },
+  });
+  const makeLayer = vm.runInNewContext(`${text.slice(start, end)}\nmakeLayer`, {
+    document: { createElement },
+    enterFull: (...args) => { entered = args; },
+    swapCamera() {},
+    clamp: (value, min, max) => Math.min(max, Math.max(min, value)),
+    MAX_ZOOM: 8,
+  });
+  const host = {}, stage = {}, player = {};
+  const layer = makeLayer(host, stage, player, { noSwap: true });
+  layer.handlers.click({ stopPropagation() {} });
+  assert.equal(entered[0], host);
+  assert.equal(entered[1], stage);
+  assert.equal(entered[2], layer);
 });
 
 test("history chips and camera badges count the same 20-second groups", async () => {
