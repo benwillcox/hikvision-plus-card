@@ -18,6 +18,37 @@ const detectionHelpers = () => {
   );
 };
 
+test("live status keeps the fullscreen button immediately after LIVE when redrawn", () => {
+  const text = source("fast-live.js");
+  const start = text.indexOf("  const renderStatus =");
+  const end = text.indexOf("  const pollRecording =", start);
+  assert.ok(start >= 0 && end > start);
+  const button = {};
+  const stage = {
+    status: null,
+    querySelector(selector) { return selector === ".fl-fs" ? button : this.status; },
+    appendChild(box) { this.status = box; },
+  };
+  const renderStatus = vm.runInNewContext(`${text.slice(start, end)}\nrenderStatus`, {
+    document: { createElement: () => {
+      const live = {}, recording = {};
+      return {
+        set innerHTML(value) { this.children = [live, recording]; },
+        querySelector: () => recording,
+        insertBefore(node, before) { this.children.splice(this.children.indexOf(before), 0, node); },
+        remove() { stage.status = null; },
+      };
+    } },
+    paintStatus() {},
+  });
+  renderStatus({}, stage);
+  assert.equal(stage.status.children[1], button);
+  const first = stage.status;
+  renderStatus({}, stage);
+  assert.notEqual(stage.status, first);
+  assert.equal(stage.status.children[1], button);
+});
+
 test("plain live player gets a fullscreen layer again when its player changes", async () => {
   const text = source("fast-live.js");
   const start = text.indexOf("  const renderPlainLive =");
@@ -38,11 +69,13 @@ test("plain live player gets a fullscreen layer again when its player changes", 
     makeLayer: (owner, parent, player, options) => {
       const layer = {
         card: player, options,
+        fullButton: { remove() {} },
         remove() { this.parentElement = null; this.isConnected = false; },
       };
       layers.push(layer);
       return layer;
     },
+    renderStatus() {},
     MutationObserver: class {
       constructor(callback) { observer = callback; }
       observe() {}

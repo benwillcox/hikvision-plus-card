@@ -412,6 +412,7 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
         bottom: max(8px, env(safe-area-inset-bottom));
         flex-direction: column-reverse; align-items: flex-start;
       }
+      :host([wall]) .stage > .fl-status > .fl-fs { order: -1; }
       :host([wall]) .stage:has(> .fast-buttons) > .fl-status { bottom: calc(max(12px, env(safe-area-inset-bottom)) + 52px); }
       :host([wall]) .stage[data-ptz="wide"]:has(> .fl-ptz) > .fl-status { bottom: calc(max(12px, env(safe-area-inset-bottom)) + 128px); }
       /* Phone on its side: the joystick fills the left bar, so LIVE takes the right one. */

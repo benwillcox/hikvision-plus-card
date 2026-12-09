@@ -1918,7 +1918,7 @@ customElements.whenDefined("hikvision-plus-card").then(() => {
     .stage.fl-full > .fl-status { right: calc(max(12px, env(safe-area-inset-right)) + 56px); }
     /* ---- full screen button, clear of the picture's other controls ---- */
     .fl-fs {
-      position: absolute; left: 10px; top: 10px; width: 44px; height: 44px; padding: 0;
+      position: absolute; right: 10px; top: 10px; width: 44px; height: 44px; padding: 0;
       display: flex; align-items: center; justify-content: center; cursor: pointer;
       pointer-events: auto;
       border-radius: 50%; border: 1px solid rgba(255,255,255,.2); color: #fff;
@@ -1927,6 +1927,7 @@ customElements.whenDefined("hikvision-plus-card").then(() => {
     }
     .fl-fs:hover { opacity: 1; }
     .fl-fs[hidden] { display: none; }
+    .fl-status > .fl-fs { position: static; flex: none; }
     .fl-badge {
       display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 11px 0 9px;
       border-radius: 999px; border: 1px solid rgba(255,255,255,.16);
@@ -2673,8 +2674,6 @@ customElements.whenDefined("hikvision-plus-card").then(() => {
       "-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none;";
     if (options && options.passThrough) layer.style.pointerEvents = "none";
 
-    // A visible way into full screen: it is a child of the layer, so its click
-    // reaches the layer's own handler (which enters full screen).
     const fsButton = document.createElement("button");
     fsButton.className = "fl-fs";
     fsButton.setAttribute("aria-label", "Full screen");
@@ -2683,6 +2682,11 @@ customElements.whenDefined("hikvision-plus-card").then(() => {
       '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" ' +
       'stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
       '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>';
+    fsButton.addEventListener("click", (event) => {
+      event.stopPropagation();
+      enterFull(host, stage, layer);
+    });
+    layer.fullButton = fsButton;
     layer.appendChild(fsButton);
 
     let scale = 1;
@@ -2999,16 +3003,22 @@ customElements.whenDefined("hikvision-plus-card").then(() => {
         if (oldLayer && !oldLayer.isConnected && host._fastFull) host._fastFull.exit();
         if (player && (!oldLayer || oldLayer.card !== player || oldLayer.parentElement !== stage)) {
           if (oldLayer && oldLayer.isConnected && host._fastFull) host._fastFull.exit();
-          if (oldLayer) oldLayer.remove();
+          if (oldLayer) {
+            oldLayer.fullButton.remove();
+            oldLayer.remove();
+          }
           const layer = makeLayer(host, stage, player, { passThrough: true, noSwap: true });
           stage._flPlainLayer = layer;
           stage.appendChild(layer);
+          const status = stage.querySelector(":scope > .fl-status");
+          if (status) status.insertBefore(layer.fullButton, status.querySelector(".fl-rec-badge"));
         }
-        if (isWall(host)) {
-          if (stage.querySelector(":scope > .fl-status")) return;
+        if (!stage.querySelector(":scope > .fl-status") && (player || isWall(host))) {
           renderStatus(host, stage);
-          renderPtz(host, stage);
-          hook("ptz", host, stage);
+          if (isWall(host)) {
+            renderPtz(host, stage);
+            hook("ptz", host, stage);
+          }
         }
       } catch (err) {
         console.warn("nvr fast-live: controls on the plain live view failed", err);
@@ -4282,12 +4292,14 @@ customElements.whenDefined("hikvision-plus-card").then(() => {
   };
   const renderStatus = (host, stage) => {
     const old = stage.querySelector(".fl-status");
-    if (old) old.remove();
+    const fullButton = stage.querySelector(".fl-fs");
     const box = document.createElement("div");
     box.className = "fl-status";
     box.innerHTML =
       '<span class="fl-badge fl-live-badge"><i></i>LIVE</span>' +
       '<span class="fl-badge fl-rec-badge" hidden><i></i>RECORDING</span>';
+    if (fullButton) box.insertBefore(fullButton, box.querySelector(".fl-rec-badge"));
+    if (old) old.remove();
     stage.appendChild(box);
     paintStatus(host);
   };
@@ -5391,6 +5403,7 @@ customElements.whenDefined("hikvision-plus-card").then(() => {
         bottom: max(8px, env(safe-area-inset-bottom));
         flex-direction: column-reverse; align-items: flex-start;
       }
+      :host([wall]) .stage > .fl-status > .fl-fs { order: -1; }
       :host([wall]) .stage:has(> .fast-buttons) > .fl-status { bottom: calc(max(12px, env(safe-area-inset-bottom)) + 52px); }
       :host([wall]) .stage[data-ptz="wide"]:has(> .fl-ptz) > .fl-status { bottom: calc(max(12px, env(safe-area-inset-bottom)) + 128px); }
       /* Phone on its side: the joystick fills the left bar, so LIVE takes the right one. */
