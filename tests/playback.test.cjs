@@ -18,6 +18,58 @@ const detectionHelpers = () => {
   );
 };
 
+test("plain live player gets a fullscreen layer again when its player changes", async () => {
+  const text = source("fast-live.js");
+  const start = text.indexOf("  const renderPlainLive =");
+  const end = text.indexOf("  proto._renderLive = async function", start);
+  assert.ok(start >= 0 && end > start);
+  let observer;
+  const stage = {
+    isConnected: true,
+    player: { tagName: "HA-CAMERA-STREAM" },
+    querySelector(selector) { return selector.includes("ha-camera-stream") ? this.player : null; },
+    appendChild(layer) { layer.parentElement = this; layer.isConnected = true; },
+  };
+  const host = { _mode: "live" };
+  const layers = [];
+  const renderPlainLive = vm.runInNewContext(`${text.slice(start, end)}\nrenderPlainLive`, {
+    originalLive: async () => {},
+    isWall: () => false,
+    makeLayer: (owner, parent, player, options) => {
+      const layer = {
+        card: player, options,
+        remove() { this.parentElement = null; this.isConnected = false; },
+      };
+      layers.push(layer);
+      return layer;
+    },
+    MutationObserver: class {
+      constructor(callback) { observer = callback; }
+      observe() {}
+      disconnect() {}
+    },
+    console,
+  });
+  await renderPlainLive(host, stage);
+  assert.equal(layers.length, 1);
+  assert.equal(layers[0].options.passThrough, true);
+  observer();
+  assert.equal(layers.length, 1);
+
+  stage.player = { tagName: "HA-HLS-PLAYER" };
+  observer();
+  assert.equal(layers.length, 2);
+  assert.equal(layers[0].isConnected, false);
+  assert.equal(layers[1].card, stage.player);
+
+  let exited = 0;
+  host._fastFull = { exit() { exited++; host._fastFull = null; } };
+  layers[1].remove();
+  stage.player = null;
+  observer();
+  assert.equal(exited, 1);
+});
+
 test("history chips and camera badges count the same 20-second groups", async () => {
   const text = source("fast-live.js");
   const countsStart = text.indexOf("  const loadCounts =");

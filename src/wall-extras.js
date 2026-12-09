@@ -1848,7 +1848,7 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
     // back to its own player: the small stream and no joystick, for good. Once
     // the camera card is in, draw the live picture again (at most every 10 s).
     const unstickLive = (host) => {
-      if (host._mode !== "live" || !host.isConnected || !customElements.get("advanced-camera-card")) return;
+      if (host._mode !== "live" || host._fastFull || !host.isConnected || !customElements.get("advanced-camera-card")) return;
       const stage = host.shadowRoot && host.shadowRoot.querySelector("#stage");
       if (!stage || !W.entryFor(host, host._selected)) return;
       if (stage.querySelector("advanced-camera-card")) {

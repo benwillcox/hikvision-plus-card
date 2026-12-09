@@ -130,7 +130,7 @@ ptz:
 ## Using it
 
 - **Swap the big picture:** tap a tile.
-- **Full screen:** tap the big picture, or the full screen button at its bottom right. In full screen, swipe left / right for the next camera, pinch or scroll to zoom (double-tap resets), and tap to mute or unmute.
+- **Full screen:** use the button at the top left of the big picture, or tap the picture when using Advanced Camera Card. In full screen, swipe left / right for the next camera when using Advanced Camera Card, pinch or scroll to zoom (double-tap resets), and tap to mute or unmute.
 - **Aim the PTZ:** tap the aim button, then tap the spot in the picture (or draw a box to zoom in to it).
 - **Watch a detection:** tap a dot on the 24-hour bar or a row in the detections list.
 - **Detection counts:** detections of the same kind on the same camera within 20 seconds of the first detection are grouped across counts, timeline markers and lists. History filter counts cover the selected camera and day; tile counts cover today. Markers use the first detection's time and may overlap when zoomed out.

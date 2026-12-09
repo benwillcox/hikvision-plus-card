@@ -1916,16 +1916,17 @@ customElements.whenDefined("hikvision-plus-card").then(() => {
       pointer-events: none;
     }
     .stage.fl-full > .fl-status { right: calc(max(12px, env(safe-area-inset-right)) + 56px); }
-    /* ---- full screen button, bottom right of the picture ---- */
+    /* ---- full screen button, clear of the picture's other controls ---- */
     .fl-fs {
-      position: absolute; right: 10px; bottom: 10px; width: 36px; height: 36px; padding: 0;
+      position: absolute; left: 10px; top: 10px; width: 44px; height: 44px; padding: 0;
       display: flex; align-items: center; justify-content: center; cursor: pointer;
+      pointer-events: auto;
       border-radius: 50%; border: 1px solid rgba(255,255,255,.2); color: #fff;
       background: rgba(16,19,26,.62); opacity: .85;
       -webkit-backdrop-filter: blur(14px) saturate(1.4); backdrop-filter: blur(14px) saturate(1.4);
     }
     .fl-fs:hover { opacity: 1; }
-    .stage.fl-full .fl-fs { display: none; }
+    .fl-fs[hidden] { display: none; }
     .fl-badge {
       display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 11px 0 9px;
       border-radius: 999px; border: 1px solid rgba(255,255,255,.16);
@@ -2620,6 +2621,7 @@ customElements.whenDefined("hikvision-plus-card").then(() => {
     while (stack.length) {
       const node = stack.pop();
       if (node.tagName === "VIDEO") node.muted = host._muted;
+      if (node.tagName === "HA-CAMERA-STREAM") node.muted = host._muted;
       if (node.shadowRoot) stack.push(...node.shadowRoot.children);
       if (node.children) stack.push(...node.children);
     }
@@ -2669,6 +2671,7 @@ customElements.whenDefined("hikvision-plus-card").then(() => {
       "position:absolute;inset:0;width:auto;height:auto;z-index:1;display:block;" +
       "background:transparent;cursor:pointer;touch-action:manipulation;" +
       "-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none;";
+    if (options && options.passThrough) layer.style.pointerEvents = "none";
 
     // A visible way into full screen: it is a child of the layer, so its click
     // reaches the layer's own handler (which enters full screen).
@@ -2721,9 +2724,11 @@ customElements.whenDefined("hikvision-plus-card").then(() => {
     layer.setFull = (full) => {
       layer.style.touchAction = full ? "none" : "manipulation";
       layer.style.cursor = full ? "grab" : "pointer";
+      if (options && options.passThrough) layer.style.pointerEvents = full ? "auto" : "none";
+      fsButton.hidden = !!full;
       stage.classList.toggle("fl-full", !!full); // badges make room for the close button
     };
-    layer.swap = replayTap
+    layer.swap = replayTap || (options && options.noSwap)
       ? () => {}
       : (direction) => swapCamera(host, stage, layer, direction);
 
@@ -2983,33 +2988,48 @@ customElements.whenDefined("hikvision-plus-card").then(() => {
 
   // ---- live stage ---------------------------------------------------------------------
   const originalLive = proto._renderLive;
+  const renderPlainLive = async (host, stage) => {
+    if (stage._flPlainObs) stage._flPlainObs.disconnect();
+    const result = await originalLive.call(host, stage);
+    const dress = () => {
+      try {
+        if (!stage.isConnected || host._mode !== "live") return;
+        const player = stage.querySelector(":scope > ha-camera-stream, :scope > ha-hls-player, :scope > video");
+        const oldLayer = stage._flPlainLayer;
+        if (oldLayer && !oldLayer.isConnected && host._fastFull) host._fastFull.exit();
+        if (player && (!oldLayer || oldLayer.card !== player || oldLayer.parentElement !== stage)) {
+          if (oldLayer && oldLayer.isConnected && host._fastFull) host._fastFull.exit();
+          if (oldLayer) oldLayer.remove();
+          const layer = makeLayer(host, stage, player, { passThrough: true, noSwap: true });
+          stage._flPlainLayer = layer;
+          stage.appendChild(layer);
+        }
+        if (isWall(host)) {
+          if (stage.querySelector(":scope > .fl-status")) return;
+          renderStatus(host, stage);
+          renderPtz(host, stage);
+          hook("ptz", host, stage);
+        }
+      } catch (err) {
+        console.warn("nvr fast-live: controls on the plain live view failed", err);
+      }
+    };
+    dress();
+    // The native player can be replaced by HLS after its startup watchdog.
+    stage._flPlainObs = new MutationObserver(() => {
+      if (!stage.isConnected) return stage._flPlainObs.disconnect();
+      dress();
+    });
+    stage._flPlainObs.observe(stage, { childList: true });
+    return result;
+  };
   proto._renderLive = async function (stage) {
     prepareAndroidLive(this);
     const entry = entryFor(this, this._selected);
     if (!entry || !customElements.get("advanced-camera-card")) {
-      const result = await originalLive.call(this, stage);
-      const dress = () => {
-        try {
-          if (!isWall(this) || !stage.isConnected || this._mode !== "live") return;
-          if (stage.querySelector(":scope > .fl-status")) return;
-          renderStatus(this, stage);
-          renderPtz(this, stage);
-          hook("ptz", this, stage);
-        } catch (err) {
-          console.warn("nvr fast-live: controls on the plain live view failed", err);
-        }
-      };
-      dress();
-      // The plain view can switch player a few seconds in (and empties the
-      // stage to do it): dress it again when that happens.
-      if (stage._flPlainObs) stage._flPlainObs.disconnect();
-      stage._flPlainObs = new MutationObserver(() => {
-        if (!stage.isConnected) return stage._flPlainObs.disconnect();
-        dress();
-      });
-      stage._flPlainObs.observe(stage, { childList: true });
-      return result;
+      return renderPlainLive(this, stage);
     }
+    if (stage._flPlainObs) stage._flPlainObs.disconnect();
     const key = keyFor(this._selected, entry);
     if (stage.dataset.url === key) return;
     if (this._fastFull) this._fastFull.exit();
@@ -3035,7 +3055,7 @@ customElements.whenDefined("hikvision-plus-card").then(() => {
     } catch (err) {
       console.warn("nvr fast-live: falling back to the card's own live view", err);
       stage.dataset.url = "";
-      return originalLive.call(this, stage);
+      return renderPlainLive(this, stage);
     }
   };
 
@@ -6807,7 +6827,7 @@ customElements.whenDefined("hikvision-plus-card").then(() => {
     // back to its own player: the small stream and no joystick, for good. Once
     // the camera card is in, draw the live picture again (at most every 10 s).
     const unstickLive = (host) => {
-      if (host._mode !== "live" || !host.isConnected || !customElements.get("advanced-camera-card")) return;
+      if (host._mode !== "live" || host._fastFull || !host.isConnected || !customElements.get("advanced-camera-card")) return;
       const stage = host.shadowRoot && host.shadowRoot.querySelector("#stage");
       if (!stage || !W.entryFor(host, host._selected)) return;
       if (stage.querySelector("advanced-camera-card")) {
