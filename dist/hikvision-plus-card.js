@@ -1916,6 +1916,16 @@ customElements.whenDefined("hikvision-plus-card").then(() => {
       pointer-events: none;
     }
     .stage.fl-full > .fl-status { right: calc(max(12px, env(safe-area-inset-right)) + 56px); }
+    /* ---- full screen button, bottom right of the picture ---- */
+    .fl-fs {
+      position: absolute; right: 10px; bottom: 10px; width: 36px; height: 36px; padding: 0;
+      display: flex; align-items: center; justify-content: center; cursor: pointer;
+      border-radius: 50%; border: 1px solid rgba(255,255,255,.2); color: #fff;
+      background: rgba(16,19,26,.62); opacity: .85;
+      -webkit-backdrop-filter: blur(14px) saturate(1.4); backdrop-filter: blur(14px) saturate(1.4);
+    }
+    .fl-fs:hover { opacity: 1; }
+    .stage.fl-full .fl-fs { display: none; }
     .fl-badge {
       display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 11px 0 9px;
       border-radius: 999px; border: 1px solid rgba(255,255,255,.16);
@@ -2659,6 +2669,18 @@ customElements.whenDefined("hikvision-plus-card").then(() => {
       "position:absolute;inset:0;width:auto;height:auto;z-index:1;display:block;" +
       "background:transparent;cursor:pointer;touch-action:manipulation;" +
       "-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none;";
+
+    // A visible way into full screen: it is a child of the layer, so its click
+    // reaches the layer's own handler (which enters full screen).
+    const fsButton = document.createElement("button");
+    fsButton.className = "fl-fs";
+    fsButton.setAttribute("aria-label", "Full screen");
+    fsButton.title = "Full screen";
+    fsButton.innerHTML =
+      '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" ' +
+      'stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+      '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>';
+    layer.appendChild(fsButton);
 
     let scale = 1;
     let x = 0;
