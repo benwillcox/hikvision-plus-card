@@ -18,35 +18,26 @@ const detectionHelpers = () => {
   );
 };
 
-test("live status keeps the fullscreen button immediately after LIVE when redrawn", () => {
+test("fullscreen live picture exposes its fitted bounds for status overlays", () => {
   const text = source("fast-live.js");
-  const start = text.indexOf("  const renderStatus =");
-  const end = text.indexOf("  const pollRecording =", start);
+  const start = text.indexOf("  const fitFull =");
+  const end = text.indexOf("  const unfitFull =", start);
   assert.ok(start >= 0 && end > start);
-  const button = {};
-  const stage = {
-    status: null,
-    querySelector(selector) { return selector === ".fl-fs" ? button : this.status; },
-    appendChild(box) { this.status = box; },
-  };
-  const renderStatus = vm.runInNewContext(`${text.slice(start, end)}\nrenderStatus`, {
-    document: { createElement: () => {
-      const live = {}, recording = {};
-      return {
-        set innerHTML(value) { this.children = [live, recording]; },
-        querySelector: () => recording,
-        insertBefore(node, before) { this.children.splice(this.children.indexOf(before), 0, node); },
-        remove() { stage.status = null; },
-      };
-    } },
-    paintStatus() {},
-  });
-  renderStatus({}, stage);
-  assert.equal(stage.status.children[1], button);
-  const first = stage.status;
-  renderStatus({}, stage);
-  assert.notEqual(stage.status, first);
-  assert.equal(stage.status.children[1], button);
+  const fitFull = vm.runInNewContext(`${text.slice(start, end)}\nfitFull`, { window: {}, console });
+  for (const [width, height] of [[1024, 768], [1920, 800], [375, 812]]) {
+    const properties = {};
+    const box = {
+      clientWidth: width, clientHeight: height,
+      style: { setProperty(name, value) { properties[name] = parseFloat(value); } },
+    };
+    const card = { style: {} };
+    fitFull({ _fastFull: {} }, box, { card });
+    const pictureWidth = parseFloat(card.style.width);
+    const pictureHeight = parseFloat(card.style.height);
+    assert.ok(pictureWidth <= width && pictureHeight <= height);
+    assert.equal(properties["--fl-full-top"], (height - pictureHeight) / 2);
+    assert.equal(properties["--fl-full-right"], (width - pictureWidth) / 2);
+  }
 });
 
 test("plain live player gets a fullscreen layer again when its player changes", async () => {

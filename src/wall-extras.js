@@ -412,12 +412,20 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
         bottom: max(8px, env(safe-area-inset-bottom));
         flex-direction: column-reverse; align-items: flex-start;
       }
-      :host([wall]) .stage > .fl-status > .fl-fs { order: -1; }
+      :host([wall]) .stage:not(.fl-full):has(.fl-fs):not(:has(> .fast-buttons)):not(:has(> .fl-ptz)) > .fl-status {
+        bottom: calc(max(10px, env(safe-area-inset-bottom)) + 50px);
+      }
       :host([wall]) .stage:has(> .fast-buttons) > .fl-status { bottom: calc(max(12px, env(safe-area-inset-bottom)) + 52px); }
       :host([wall]) .stage[data-ptz="wide"]:has(> .fl-ptz) > .fl-status { bottom: calc(max(12px, env(safe-area-inset-bottom)) + 128px); }
       /* Phone on its side: the joystick fills the left bar, so LIVE takes the right one. */
       :host([wall]) .stage[data-ptz="short"]:has(> .fl-ptz) > .fl-status {
         left: auto; right: max(8px, env(safe-area-inset-right)); align-items: flex-end;
+      }
+      :host([wall]) .stage.fl-full > .fl-status,
+      :host([wall]) .stage.fl-full[data-ptz] > .fl-status {
+        top: calc(var(--fl-full-top, 0px) + 12px);
+        right: calc(var(--fl-full-right, 0px) + 68px);
+        bottom: auto; left: auto; flex-direction: column; align-items: flex-end;
       }
       :host([wall]) .stage[data-ptz="wide"] > .fl-presets, :host([wall]) .stage[data-ptz="short"] > .fl-presets {
         bottom: auto; top: max(12px, env(safe-area-inset-top)); flex-direction: column;

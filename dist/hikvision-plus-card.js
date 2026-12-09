@@ -1915,10 +1915,14 @@ customElements.whenDefined("hikvision-plus-card").then(() => {
       display: flex; flex-direction: column; align-items: flex-end; gap: 6px;
       pointer-events: none;
     }
-    .stage.fl-full > .fl-status { right: calc(max(12px, env(safe-area-inset-right)) + 56px); }
+    .stage.fl-full > .fl-status {
+      top: calc(var(--fl-full-top, 0px) + 12px);
+      right: calc(var(--fl-full-right, 0px) + 68px); bottom: auto; left: auto;
+    }
     /* ---- full screen button, clear of the picture's other controls ---- */
     .fl-fs {
-      position: absolute; right: 10px; top: 10px; width: 44px; height: 44px; padding: 0;
+      position: absolute; left: max(10px, env(safe-area-inset-left));
+      bottom: max(10px, env(safe-area-inset-bottom)); width: 44px; height: 44px; padding: 0;
       display: flex; align-items: center; justify-content: center; cursor: pointer;
       pointer-events: auto;
       border-radius: 50%; border: 1px solid rgba(255,255,255,.2); color: #fff;
@@ -1927,7 +1931,6 @@ customElements.whenDefined("hikvision-plus-card").then(() => {
     }
     .fl-fs:hover { opacity: 1; }
     .fl-fs[hidden] { display: none; }
-    .fl-status > .fl-fs { position: static; flex: none; }
     .fl-badge {
       display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 11px 0 9px;
       border-radius: 999px; border: 1px solid rgba(255,255,255,.16);
@@ -2225,6 +2228,9 @@ customElements.whenDefined("hikvision-plus-card").then(() => {
       position: absolute; left: max(12px, env(safe-area-inset-left));
       bottom: max(12px, env(safe-area-inset-bottom)); width: auto; height: auto; z-index: 3;
     }
+    .stage:not(.fl-full):has(.fl-fs) > .fl-ptz {
+      left: calc(max(12px, env(safe-area-inset-left)) + 56px);
+    }
     .stage > .fl-presets {
       position: absolute; right: max(12px, env(safe-area-inset-right));
       bottom: max(12px, env(safe-area-inset-bottom)); width: auto; height: auto; z-index: 3;
@@ -2269,6 +2275,9 @@ customElements.whenDefined("hikvision-plus-card").then(() => {
       position: absolute; left: max(12px, env(safe-area-inset-left));
       bottom: max(12px, env(safe-area-inset-bottom)); width: auto; height: auto;
       z-index: 2; display: flex; gap: 8px; flex-wrap: wrap;
+    }
+    .stage:not(.fl-full):has(.fl-fs) > .fast-buttons {
+      left: calc(max(12px, env(safe-area-inset-left)) + 56px);
     }
     .fl-act {
       height: var(--fl-tap); padding: 0 15px; display: inline-flex; align-items: center; gap: 7px;
@@ -2394,11 +2403,14 @@ customElements.whenDefined("hikvision-plus-card").then(() => {
       const boxWidth = box.clientWidth || window.innerWidth;
       const boxHeight = box.clientHeight || window.innerHeight;
       const width = Math.floor(Math.min(boxWidth, (boxHeight * 16) / 9));
+      const height = Math.floor((width * 9) / 16);
+      box.style.setProperty("--fl-full-top", `${Math.max(0, (boxHeight - height) / 2)}px`);
+      box.style.setProperty("--fl-full-right", `${Math.max(0, (boxWidth - width) / 2)}px`);
       card.style.position = "absolute";
       card.style.inset = "0";
       card.style.margin = "auto";
       card.style.width = `${width}px`;
-      card.style.height = `${Math.floor((width * 9) / 16)}px`;
+      card.style.height = `${height}px`;
     } catch (_) {
       /* layout nicety only */
     }
@@ -2686,7 +2698,6 @@ customElements.whenDefined("hikvision-plus-card").then(() => {
       event.stopPropagation();
       enterFull(host, stage, layer);
     });
-    layer.fullButton = fsButton;
     layer.appendChild(fsButton);
 
     let scale = 1;
@@ -2885,6 +2896,8 @@ customElements.whenDefined("hikvision-plus-card").then(() => {
       layer.resetZoom();
       layer.setFull(false);
       unfitFull(layer);
+      box.style.removeProperty("--fl-full-top");
+      box.style.removeProperty("--fl-full-right");
       close.remove();
       setTimeout(() => fitStage(host), 60);
     };
@@ -3003,15 +3016,10 @@ customElements.whenDefined("hikvision-plus-card").then(() => {
         if (oldLayer && !oldLayer.isConnected && host._fastFull) host._fastFull.exit();
         if (player && (!oldLayer || oldLayer.card !== player || oldLayer.parentElement !== stage)) {
           if (oldLayer && oldLayer.isConnected && host._fastFull) host._fastFull.exit();
-          if (oldLayer) {
-            oldLayer.fullButton.remove();
-            oldLayer.remove();
-          }
+          if (oldLayer) oldLayer.remove();
           const layer = makeLayer(host, stage, player, { passThrough: true, noSwap: true });
           stage._flPlainLayer = layer;
           stage.appendChild(layer);
-          const status = stage.querySelector(":scope > .fl-status");
-          if (status) status.insertBefore(layer.fullButton, status.querySelector(".fl-rec-badge"));
         }
         if (!stage.querySelector(":scope > .fl-status") && (player || isWall(host))) {
           renderStatus(host, stage);
@@ -4292,13 +4300,11 @@ customElements.whenDefined("hikvision-plus-card").then(() => {
   };
   const renderStatus = (host, stage) => {
     const old = stage.querySelector(".fl-status");
-    const fullButton = stage.querySelector(".fl-fs");
     const box = document.createElement("div");
     box.className = "fl-status";
     box.innerHTML =
       '<span class="fl-badge fl-live-badge"><i></i>LIVE</span>' +
       '<span class="fl-badge fl-rec-badge" hidden><i></i>RECORDING</span>';
-    if (fullButton) box.insertBefore(fullButton, box.querySelector(".fl-rec-badge"));
     if (old) old.remove();
     stage.appendChild(box);
     paintStatus(host);
@@ -5403,12 +5409,20 @@ customElements.whenDefined("hikvision-plus-card").then(() => {
         bottom: max(8px, env(safe-area-inset-bottom));
         flex-direction: column-reverse; align-items: flex-start;
       }
-      :host([wall]) .stage > .fl-status > .fl-fs { order: -1; }
+      :host([wall]) .stage:not(.fl-full):has(.fl-fs):not(:has(> .fast-buttons)):not(:has(> .fl-ptz)) > .fl-status {
+        bottom: calc(max(10px, env(safe-area-inset-bottom)) + 50px);
+      }
       :host([wall]) .stage:has(> .fast-buttons) > .fl-status { bottom: calc(max(12px, env(safe-area-inset-bottom)) + 52px); }
       :host([wall]) .stage[data-ptz="wide"]:has(> .fl-ptz) > .fl-status { bottom: calc(max(12px, env(safe-area-inset-bottom)) + 128px); }
       /* Phone on its side: the joystick fills the left bar, so LIVE takes the right one. */
       :host([wall]) .stage[data-ptz="short"]:has(> .fl-ptz) > .fl-status {
         left: auto; right: max(8px, env(safe-area-inset-right)); align-items: flex-end;
+      }
+      :host([wall]) .stage.fl-full > .fl-status,
+      :host([wall]) .stage.fl-full[data-ptz] > .fl-status {
+        top: calc(var(--fl-full-top, 0px) + 12px);
+        right: calc(var(--fl-full-right, 0px) + 68px);
+        bottom: auto; left: auto; flex-direction: column; align-items: flex-end;
       }
       :host([wall]) .stage[data-ptz="wide"] > .fl-presets, :host([wall]) .stage[data-ptz="short"] > .fl-presets {
         bottom: auto; top: max(12px, env(safe-area-inset-top)); flex-direction: column;
