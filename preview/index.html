@@ -6,7 +6,7 @@
      with nothing in the card's options: everything comes from the "integration".
      Serve the repo root (python -m http.server) and open /preview/.
      ?mode=playback opens History; ?narrow=1 for a phone-width box;
-     ?theme=light uses a light dashboard theme. -->
+     ?theme=light uses a light dashboard theme; ?native=1 uses a mock HA player. -->
 <style>
   :root {
     --primary-color: #03a9f4; --text-primary-color: #fff;
@@ -49,12 +49,39 @@ class FakeCam extends HTMLElement {
   }
   disconnectedCallback() { clearInterval(this._iv); }
 }
-customElements.define("advanced-camera-card", FakeCam);
+if (new URLSearchParams(location.search).get("native") !== "1") {
+  customElements.define("advanced-camera-card", FakeCam);
+}
 customElements.define("ha-icon", class extends HTMLElement {
   connectedCallback() { this.style.cssText += "display:inline-block;width:18px;height:18px;border-radius:4px;background:rgba(255,255,255,.75)"; }
 });
-customElements.define("ha-hls-player", class extends HTMLElement {});
-customElements.define("ha-camera-stream", class extends HTMLElement {});
+class FakeNativePlayer extends HTMLElement {
+  connectedCallback() {
+    if (this.shadowRoot) return;
+    const root = this.attachShadow({ mode: "open" });
+    root.innerHTML = `<style>
+      :host { display: block; width: 100%; height: 100%; }
+      video { display: block; width: 100%; height: 100%; object-fit: contain;
+        max-height: var(--video-max-height, calc(100vh - 97px)); }
+    </style><video autoplay muted playsinline></video>`;
+    const canvas = document.createElement("canvas");
+    canvas.width = 320; canvas.height = 180;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#496d58"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    const video = root.querySelector("video");
+    video.srcObject = canvas.captureStream();
+    video.play().catch(() => {});
+  }
+}
+customElements.define("preview-native-player", FakeNativePlayer);
+customElements.define("ha-hls-player", class extends FakeNativePlayer {});
+customElements.define("ha-camera-stream", class extends HTMLElement {
+  connectedCallback() {
+    if (this.shadowRoot) return;
+    this.attachShadow({ mode: "open" }).innerHTML =
+      '<style>:host { display: block; width: 100%; height: 100%; }</style><preview-native-player></preview-native-player>';
+  }
+});
 window.loadCardHelpers = async () => ({
   createCardElement: (cfg) => { const el = document.createElement("advanced-camera-card"); el.cfg = cfg; return el; },
 });

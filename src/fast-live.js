@@ -347,6 +347,8 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
     .fl-main > .head { grid-column: 1 / -1; padding: 10px 8px 10px 12px; }
     .fl-main > .stage { grid-column: span 3; grid-row: span 3; border-radius: 6px; max-height: none !important; }
     .stage:fullscreen { max-width: none !important; max-height: none !important; }
+    /* Home Assistant's player otherwise reserves 97px below the video. */
+    .stage.fl-full { --video-max-height: 100%; }
     .fl-main > .grid { display: contents; }
     :host([wall]) .tile { border-radius: 6px; }
     :host([wall]) .tile.active { display: none; }
@@ -1069,6 +1071,7 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
       overlay.style.cssText =
         "position:fixed;inset:0;z-index:100000;background:#000;display:flex;" +
         "align-items:center;justify-content:center;overflow:hidden;";
+      overlay.style.setProperty("--video-max-height", "100%");
       layer.card.style.width = "100%";
       overlay.append(layer.card, layer, close);
       document.body.appendChild(overlay);
