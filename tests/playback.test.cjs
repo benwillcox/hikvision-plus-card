@@ -34,6 +34,74 @@ const detectionPlayback = () => {
   return proto;
 };
 
+const downloadMethods = (document) => {
+  const text = source("base-card.js");
+  const start = text.indexOf("  _paintDownloadStatus()");
+  const end = text.indexOf("  // ---------------------------------------------------------------- render", start);
+  assert.ok(start >= 0 && end > start);
+  return vm.runInNewContext(`class Card {${text.slice(start, end)}}; Card.prototype`, {
+    document, hhmmss: () => "10:20:30", errText: String,
+  });
+};
+
+test("download acknowledges the request without claiming browser completion", async () => {
+  let resolveSigning;
+  const anchors = [];
+  const document = {
+    createElement() {
+      const anchor = { click() { this.clicked = true; }, remove() { this.removed = true; } };
+      anchors.push(anchor);
+      return anchor;
+    },
+    body: { appendChild() {} },
+  };
+  const statusText = {};
+  const status = { querySelector: () => statusText };
+  const button = {};
+  const host = Object.assign(Object.create(downloadMethods(document)), {
+    _downloadUrl: "/save/1", _channels: [{ id: 1, name: "Front Camera" }],
+    _selected: 1, _date: "2026-01-02", _cursor: new Date(),
+    _hass: { callWS: () => new Promise((resolve) => { resolveSigning = resolve; }) },
+    shadowRoot: { querySelector: (selector) => selector === "#download-status" ? status : button },
+  });
+  const pending = host._download();
+  assert.equal(button.disabled, true);
+  assert.equal(status.hidden, false);
+  assert.equal(statusText.textContent, "Requesting download…");
+  await host._download();
+  assert.equal(anchors.length, 0);
+  host._selected = 2;
+  host._date = "2026-01-03";
+  resolveSigning({ path: "/signed" });
+  await pending;
+  assert.equal(button.disabled, false);
+  assert.match(statusText.textContent, /Download requested.*check your browser/i);
+  assert.equal(anchors.length, 1);
+  assert.equal(anchors[0].download, "Front_Camera_2026-01-02_102030.mp4");
+  assert.equal(anchors[0].href, "/signed");
+  assert.equal(anchors[0].clicked, true);
+  assert.equal(anchors[0].removed, true);
+  host._downloadStatus = null;
+  host._paintDownloadStatus();
+  assert.equal(status.hidden, true);
+});
+
+test("download signing failure clears the waiting state and reports the error", async () => {
+  const status = { querySelector: () => ({}) };
+  const button = {};
+  const host = Object.assign(Object.create(downloadMethods({})), {
+    _downloadUrl: "/save/1", _channels: [], _date: "2026-01-02",
+    _hass: { callWS: async () => { throw new Error("signing failed"); } },
+    shadowRoot: { querySelector: (selector) => selector === "#download-status" ? status : button },
+    _render() { this.rendered = true; },
+  });
+  await host._download();
+  assert.equal(button.disabled, false);
+  assert.equal(status.hidden, true);
+  assert.match(host._error, /signing failed/);
+  assert.equal(host.rendered, true);
+});
+
 test("recent unindexed detections request direct playback through now", async () => {
   const proto = detectionPlayback();
   const detectionTime = Date.now() - 2000;

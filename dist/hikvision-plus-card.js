@@ -1160,31 +1160,54 @@ class HikvisionNvrCard extends HTMLElement {
     return data.hls_url;
   }
 
+  _paintDownloadStatus() {
+    const status = this.shadowRoot.querySelector("#download-status");
+    const button = this.shadowRoot.querySelector("#download");
+    if (status) {
+      status.hidden = !this._downloadStatus;
+      status.querySelector("span").textContent = this._downloadStatus || "";
+    }
+    if (button) button.disabled = !!this._downloadBusy || !this._downloadUrl;
+  }
+
   async _download() {
-    if (!this._downloadUrl) return;
+    if (!this._downloadUrl || this._downloadBusy) return;
+    const downloadUrl = this._downloadUrl;
+    const channel = this._channels.find((c) => c.id === this._selected);
+    const stamp = this._cursor ? hhmmss(this._cursor).replace(/:/g, "") : "clip";
+    const filename = `${(channel ? channel.name : "camera").replace(/\s+/g, "_")}_${
+      this._date
+    }_${stamp}.mp4`;
+    this._downloadBusy = true;
+    this._downloadStatus = "Requesting download…";
+    this._paintDownloadStatus();
     try {
       // sign_path signs the path with an empty parameter list, so only a
       // path-only URL can be signed -- the clip endpoint puts its times in the
       // path for exactly this reason.
       const { path } = await this._hass.callWS({
         type: "auth/sign_path",
-        path: this._downloadUrl,
+        path: downloadUrl,
         expires: 3600,
       });
-      const channel = this._channels.find((c) => c.id === this._selected);
-      const stamp = this._cursor ? hhmmss(this._cursor).replace(/:/g, "") : "clip";
       const a = document.createElement("a");
       a.href = this._hass.hassUrl ? this._hass.hassUrl(path) : path;
       // Same-origin, so the browser honours this and saves instead of playing.
-      a.download = `${(channel ? channel.name : "camera").replace(/\s+/g, "_")}_${
-        this._date
-      }_${stamp}.mp4`;
+      a.download = filename;
       document.body.appendChild(a);
-      a.click();
-      a.remove();
+      try {
+        a.click();
+      } finally {
+        a.remove();
+      }
+      this._downloadStatus = "Download requested. Preparation may take a moment; check your browser for progress or errors.";
     } catch (err) {
+      this._downloadStatus = null;
       this._error = `Download failed: ${errText(err)}`;
       this._render();
+    } finally {
+      this._downloadBusy = false;
+      this._paintDownloadStatus();
     }
   }
 
@@ -1366,11 +1389,21 @@ class HikvisionNvrCard extends HTMLElement {
         <button class="icon-btn" id="zoomout" ${zoomed ? "" : "disabled"} title="Show the whole day">Whole day</button>
         <button class="icon-btn" id="download" ${this._downloadUrl ? "" : "disabled"}>Download</button>
       </div>
+      <div class="fl-download-status" id="download-status" hidden>
+        <span role="status" aria-live="polite"></span>
+        <button type="button" id="download-dismiss" aria-label="Dismiss download message">×</button>
+      </div>
       <div class="timeline" id="timeline">${this._timelineInner()}</div>
     `;
   }
 
   _wirePlaybackControls(card) {
+    this._paintDownloadStatus();
+    const dismissDownload = card.querySelector("#download-dismiss");
+    if (dismissDownload) dismissDownload.addEventListener("click", () => {
+      this._downloadStatus = null;
+      this._paintDownloadStatus();
+    });
     card.querySelector("#date").addEventListener("change", (event) => {
       this._date = event.target.value;
       this._cursor = null;
@@ -2051,6 +2084,14 @@ customElements.whenDefined("hikvision-plus-card").then(() => {
     }
     .fl-sub { display: block; margin-top: 3px; font-size: 12px; color: var(--fl-muted); white-space: nowrap; }
     .fl-tools { display: inline-flex; align-items: center; gap: 2px; justify-self: end; }
+    .fl-download-status {
+      display: flex; align-items: center; gap: 8px; padding: 6px 14px;
+      color: var(--fl-text); font-size: 13px;
+    }
+    .fl-download-status[hidden] { display: none; }
+    .fl-download-status button {
+      border: 0; background: none; color: inherit; font-size: 20px; cursor: pointer;
+    }
     .fl-quiet {
       appearance: none; -webkit-appearance: none; height: var(--fl-tap);
       padding: 0 28px 0 12px; border: 0; border-radius: 10px; cursor: pointer;
@@ -2226,7 +2267,7 @@ customElements.whenDefined("hikvision-plus-card").then(() => {
     .fl-main > .grid { display: contents; }
     :host([wall]) .tile { border-radius: 6px; }
     :host([wall]) .tile.active { display: none; }
-    .fl-main > .fl-deck, .fl-main > .fl-tl, .fl-main > .fast-filter, .fl-main > .err { grid-column: 1 / -1; order: 2; }
+    .fl-main > .fl-deck, .fl-main > .fl-download-status, .fl-main > .fl-tl, .fl-main > .fast-filter, .fl-main > .err { grid-column: 1 / -1; order: 2; }
     .fl-main > .fast-strip { display: none !important; }
     :host([wall]) .modes { display: none; }
     :host([wall]) .timeline { height: 76px; }
@@ -3848,6 +3889,9 @@ customElements.whenDefined("hikvision-plus-card").then(() => {
           icon('id="download"', "Save clip", CHEVRON.save, 22, this._downloadUrl ? "" : "disabled") +
           "</div>" +
           "</div>" +
+          '<div class="fl-download-status" id="download-status" hidden>' +
+          '<span role="status" aria-live="polite"></span>' +
+          '<button type="button" id="download-dismiss" aria-label="Dismiss download message">×</button></div>' +
           `<div class="fl-tl"><div class="timeline" id="timeline">${this._timelineInner()}</div>` +
           '<div class="fl-ghost"><span></span></div></div>' +
           `<div class="fast-filter"><div class="fl-seg">${chips}</div>` +

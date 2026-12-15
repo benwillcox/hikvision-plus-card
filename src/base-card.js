@@ -403,31 +403,54 @@ class HikvisionNvrCard extends HTMLElement {
     return data.hls_url;
   }
 
+  _paintDownloadStatus() {
+    const status = this.shadowRoot.querySelector("#download-status");
+    const button = this.shadowRoot.querySelector("#download");
+    if (status) {
+      status.hidden = !this._downloadStatus;
+      status.querySelector("span").textContent = this._downloadStatus || "";
+    }
+    if (button) button.disabled = !!this._downloadBusy || !this._downloadUrl;
+  }
+
   async _download() {
-    if (!this._downloadUrl) return;
+    if (!this._downloadUrl || this._downloadBusy) return;
+    const downloadUrl = this._downloadUrl;
+    const channel = this._channels.find((c) => c.id === this._selected);
+    const stamp = this._cursor ? hhmmss(this._cursor).replace(/:/g, "") : "clip";
+    const filename = `${(channel ? channel.name : "camera").replace(/\s+/g, "_")}_${
+      this._date
+    }_${stamp}.mp4`;
+    this._downloadBusy = true;
+    this._downloadStatus = "Requesting download…";
+    this._paintDownloadStatus();
     try {
       // sign_path signs the path with an empty parameter list, so only a
       // path-only URL can be signed -- the clip endpoint puts its times in the
       // path for exactly this reason.
       const { path } = await this._hass.callWS({
         type: "auth/sign_path",
-        path: this._downloadUrl,
+        path: downloadUrl,
         expires: 3600,
       });
-      const channel = this._channels.find((c) => c.id === this._selected);
-      const stamp = this._cursor ? hhmmss(this._cursor).replace(/:/g, "") : "clip";
       const a = document.createElement("a");
       a.href = this._hass.hassUrl ? this._hass.hassUrl(path) : path;
       // Same-origin, so the browser honours this and saves instead of playing.
-      a.download = `${(channel ? channel.name : "camera").replace(/\s+/g, "_")}_${
-        this._date
-      }_${stamp}.mp4`;
+      a.download = filename;
       document.body.appendChild(a);
-      a.click();
-      a.remove();
+      try {
+        a.click();
+      } finally {
+        a.remove();
+      }
+      this._downloadStatus = "Download requested. Preparation may take a moment; check your browser for progress or errors.";
     } catch (err) {
+      this._downloadStatus = null;
       this._error = `Download failed: ${errText(err)}`;
       this._render();
+    } finally {
+      this._downloadBusy = false;
+      this._paintDownloadStatus();
     }
   }
 
@@ -609,11 +632,21 @@ class HikvisionNvrCard extends HTMLElement {
         <button class="icon-btn" id="zoomout" ${zoomed ? "" : "disabled"} title="Show the whole day">Whole day</button>
         <button class="icon-btn" id="download" ${this._downloadUrl ? "" : "disabled"}>Download</button>
       </div>
+      <div class="fl-download-status" id="download-status" hidden>
+        <span role="status" aria-live="polite"></span>
+        <button type="button" id="download-dismiss" aria-label="Dismiss download message">×</button>
+      </div>
       <div class="timeline" id="timeline">${this._timelineInner()}</div>
     `;
   }
 
   _wirePlaybackControls(card) {
+    this._paintDownloadStatus();
+    const dismissDownload = card.querySelector("#download-dismiss");
+    if (dismissDownload) dismissDownload.addEventListener("click", () => {
+      this._downloadStatus = null;
+      this._paintDownloadStatus();
+    });
     card.querySelector("#date").addEventListener("change", (event) => {
       this._date = event.target.value;
       this._cursor = null;

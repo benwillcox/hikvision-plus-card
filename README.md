@@ -133,6 +133,7 @@ ptz:
 - **Full screen:** use the button at the bottom left or tap the picture. In full screen, swipe left / right for the next camera when using Advanced Camera Card, pinch or scroll to zoom (double-tap resets), and tap to mute or unmute live video or pause or play a recording.
 - **Aim the PTZ:** tap the aim button, then tap the spot in the picture (or draw a box to zoom in to it).
 - **Watch a detection:** tap a dot on the 24-hour bar or a row in the detections list.
+- **Save a clip:** after requesting a download, check your browser's downloads for progress or errors. The recorder may take a moment to prepare it.
 - **Detection counts:** detections of the same kind on the same camera within 20 seconds of the first detection are grouped across counts, timeline markers and lists. History filter counts cover the selected camera and day; tile counts cover today. Markers use the first detection's time and may overlap when zoomed out.
 - **Slide things away:** swipe the detections list to the right, or the 24-hour bar down. Swipe back in from the edge, or tap the little handle. On an iPad use the handles: its screen edges belong to iPadOS.
 
