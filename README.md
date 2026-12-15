@@ -190,8 +190,8 @@ every route.
 - If the fast route fails, the card falls back to the paced route.
 
 Tapping a detection on a phone scrolls the page back up to the picture.
-On Android, each newly selected live camera starts muted so it can autoplay;
-use the speaker button to enable sound.
+Live view starts muted so it can autoplay; use the speaker button to enable
+sound. On Android, each newly selected live camera starts muted.
 
 ## Tested on
 

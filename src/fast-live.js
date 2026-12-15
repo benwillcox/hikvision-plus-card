@@ -739,7 +739,7 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
         show_image_during_load: false,
         draggable: false,
         zoomable: false,
-        // Sound on by default, unless the viewer has muted it this session.
+        // Avoid unmuting on initial load: browsers can pause unmuted autoplay.
         auto_unmute: tile || host._muted ? [] : ["visible", "selected"],
         // No browser video bar (pause / mute / PiP / settings) over the picture.
         // ... and no pull-out drawer of clips (its handle is three lines on
@@ -2647,10 +2647,11 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
   proto._render = function () {
     try {
       applyColumns(this, false);
-      // Android WebView blocks unmuted autoplay; keep the base muted default.
+      // Live must start muted until the viewer chooses sound; browsers can
+      // pause autoplay when a player automatically unmutes before a gesture.
       if (!this.__fastMuteInit) {
         this.__fastMuteInit = true;
-        if (!/Android/.test(navigator.userAgent)) this._muted = false;
+        if (this._mode !== "live" && !/Android/.test(navigator.userAgent)) this._muted = false;
       }
       if (this._mode === "playback") this.__androidLiveChannel = null;
       for (const channel of this._channels || []) {

@@ -197,10 +197,11 @@ test("advanced live player uses the stage still instead of its own loading image
     navigator: { userAgent: "" },
     isWall: () => true,
   });
-  const host = { _config: {}, _hass: {} };
+  const host = { _config: {}, _hass: {}, _muted: true };
   await buildCard(host, { entity: "camera.test" }, false);
   await buildCard(host, { entity: "camera.test" }, true);
   assert.equal(configs[0].live.show_image_during_load, false);
+  assert.equal(configs[0].live.auto_unmute.length, 0);
   assert.equal(configs[0].cameras_global.dimensions.layout.fit, "contain");
   assert.equal(configs[1].live.show_image_during_load, false);
 });
@@ -579,7 +580,7 @@ test("Android uses paced replay regardless of native HLS support", () => {
   assert.equal(plainFast("iPhone", true, true), false);
 });
 
-test("Android live starts muted for autoplay and preserves a later user choice", () => {
+test("live starts muted for autoplay and preserves a later user choice", () => {
   const text = source("fast-live.js");
   const start = text.indexOf("  const originalRender = proto._render;");
   const end = text.indexOf("  // ---- thumbnails for cameras", start);
@@ -604,7 +605,14 @@ test("Android live starts muted for autoplay and preserves a later user choice",
   assert.equal(android._muted, false);
   const desktop = hostFor("Windows Chrome");
   desktop._render();
+  assert.equal(desktop._muted, true);
+  desktop._muted = false;
+  desktop._render();
   assert.equal(desktop._muted, false);
+  const playback = hostFor("Windows Chrome");
+  playback._mode = "playback";
+  playback._render();
+  assert.equal(playback._muted, false);
 });
 
 test("switching Android live cameras resets mute without resetting it on rerender", () => {
@@ -629,6 +637,21 @@ test("switching Android live cameras resets mute without resetting it on rerende
   const desktop = { _selected: 1, _muted: false };
   prepare("Windows Chrome")(desktop);
   assert.equal(desktop._muted, false);
+});
+
+test("the live speaker enables sound after muted autoplay", () => {
+  const text = source("fast-live.js");
+  const start = text.indexOf("  const toggleMute =");
+  const end = text.indexOf("  const paintMuteButton =", start);
+  assert.ok(start >= 0 && end > start);
+  const toggleMute = vm.runInNewContext(`${text.slice(start, end)}\ntoggleMute`, {
+    paintMuteButton() {}, flashLabel() {},
+  });
+  const video = { tagName: "VIDEO", muted: true };
+  const host = { _muted: true };
+  toggleMute(host, { children: [video] });
+  assert.equal(host._muted, false);
+  assert.equal(video.muted, false);
 });
 
 test("fast playback fallback stays paced through rerenders and resets for another clip", async () => {
