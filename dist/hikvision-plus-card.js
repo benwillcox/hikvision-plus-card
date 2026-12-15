@@ -2472,6 +2472,52 @@ customElements.whenDefined("hikvision-plus-card").then(() => {
     const still = host._snapshotUrls.get(channel);
     return still ? `#000 center / contain no-repeat url("${still}")` : "#000";
   };
+  const hasLiveImage = (root) => {
+    const stack = [{ node: root, mjpeg: false }];
+    while (stack.length) {
+      const { node, mjpeg } = stack.pop();
+      const inMjpeg = mjpeg || node.tagName === "HA-MJPEG-PLAYER";
+      if (node.tagName === "IMG" && node.complete && node.naturalWidth &&
+          (inMjpeg || /camera_proxy_stream|mjpeg/i.test(node.currentSrc || node.src || ""))) {
+        return true;
+      }
+      if (node.shadowRoot) stack.push(...Array.from(node.shadowRoot.children, (child) => ({ node: child, mjpeg: inMjpeg })));
+      if (node.children) stack.push(...Array.from(node.children, (child) => ({ node: child, mjpeg: inMjpeg })));
+    }
+    return false;
+  };
+  const showLoadingStill = (host, stage) => {
+    const still = host._snapshotUrls.get(host._selected);
+    if (!still) return;
+    const ns = "http://www.w3.org/2000/svg";
+    const cover = document.createElement("div");
+    cover.setAttribute("aria-hidden", "true");
+    cover.style.cssText =
+      "position:absolute;inset:0;width:100%;height:100%;z-index:1;" +
+      "background:#000;pointer-events:none;";
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", "0 0 16 9");
+    svg.setAttribute("preserveAspectRatio", "xMidYMid meet");
+    svg.style.cssText = "display:block;width:100%;height:100%;";
+    // The recorder's sub-stream still can be 4:3 even when the live view is 16:9.
+    const image = document.createElementNS(ns, "image");
+    image.setAttribute("href", still);
+    image.setAttribute("width", "16");
+    image.setAttribute("height", "9");
+    image.setAttribute("preserveAspectRatio", "none");
+    svg.appendChild(image);
+    cover.appendChild(svg);
+    stage.appendChild(cover);
+    const started = Date.now();
+    // Do not conceal a player's error or an unsupported stream indefinitely.
+    const timer = setInterval(() => {
+      if (!cover.isConnected || host._mode !== "live" || host._hasLiveVideo(stage) || hasLiveImage(stage) ||
+          Date.now() - started > 12000) {
+        clearInterval(timer);
+        cover.remove();
+      }
+    }, 200);
+  };
 
   // ---- fit the big picture to the screen ---------------------------------------
   // The stage is 16:9 of the card's width, which on a wide screen is taller
@@ -3058,6 +3104,7 @@ customElements.whenDefined("hikvision-plus-card").then(() => {
           const layer = makeLayer(host, stage, player, { noSwap: true });
           stage._flPlainLayer = layer;
           stage.appendChild(layer);
+          showLoadingStill(host, stage);
         }
         if (!stage.querySelector(":scope > .fl-status") && (player || isWall(host))) {
           renderStatus(host, stage);
@@ -3095,6 +3142,7 @@ customElements.whenDefined("hikvision-plus-card").then(() => {
     stage.style.overflow = "hidden";
     // Show the tile's still straight away, so there is a picture, not a spinner.
     stage.style.background = stillBackground(this, this._selected);
+    showLoadingStill(this, stage);
 
     try {
       const card = await buildCard(this, entry);

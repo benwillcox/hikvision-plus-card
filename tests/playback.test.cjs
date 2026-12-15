@@ -205,6 +205,62 @@ test("advanced live player uses the stage still instead of its own loading image
   assert.equal(configs[1].live.show_image_during_load, false);
 });
 
+test("loading still stays 16:9 until live video or an MJPEG image is ready", () => {
+  const text = source("fast-live.js");
+  const start = text.indexOf("  const hasLiveImage =");
+  const end = text.indexOf("  // ---- fit the big picture", start);
+  assert.ok(start >= 0 && end > start);
+  let tick;
+  let now = 0;
+  const element = (tagName) => ({
+    tagName: tagName.toUpperCase(), style: {}, attributes: {}, children: [], isConnected: true,
+    setAttribute(name, value) { this.attributes[name] = value; },
+    appendChild(child) { this.children.push(child); },
+    remove() { this.isConnected = false; },
+  });
+  const { showLoadingStill } = vm.runInNewContext(
+    `${text.slice(start, end)}\n({ showLoadingStill })`,
+    {
+      document: { createElement: element, createElementNS: (_, name) => element(name) },
+      setInterval: (callback) => { tick = callback; return 1; },
+      clearInterval() {},
+      Date: { now: () => now },
+    }
+  );
+  const stage = element("div");
+  const host = { _selected: 1, _mode: "live", _snapshotUrls: new Map([[1, "/snapshot"]]),
+    _hasLiveVideo: () => false };
+  showLoadingStill(host, stage);
+  const cover = stage.children[0];
+  const svg = cover.children[0];
+  assert.equal(svg.attributes.viewBox, "0 0 16 9");
+  assert.equal(svg.attributes.preserveAspectRatio, "xMidYMid meet");
+  assert.equal(svg.children[0].attributes.preserveAspectRatio, "none");
+  tick();
+  assert.equal(cover.isConnected, true);
+  host._hasLiveVideo = () => true;
+  tick();
+  assert.equal(cover.isConnected, false);
+
+  host._hasLiveVideo = () => false;
+  showLoadingStill(host, stage);
+  const mjpegCover = stage.children[1];
+  stage.children.push({ tagName: "IMG", complete: true, naturalWidth: 640, src: "/poster.jpg" });
+  tick();
+  assert.equal(mjpegCover.isConnected, true);
+  stage.children.push({ tagName: "IMG", complete: true, naturalWidth: 640,
+    src: "/api/camera_proxy_stream/camera.test" });
+  tick();
+  assert.equal(mjpegCover.isConnected, false);
+
+  stage.children.pop();
+  showLoadingStill(host, stage);
+  const timedCover = stage.children[stage.children.length - 1];
+  now = 12001;
+  tick();
+  assert.equal(timedCover.isConnected, false);
+});
+
 test("fullscreen live player fills the box and retains fitted status bounds", () => {
   const text = source("fast-live.js");
   const start = text.indexOf("  const fitFull =");
@@ -255,6 +311,7 @@ test("plain live player gets a fullscreen layer again when its player changes", 
       return layer;
     },
     renderStatus() {},
+    showLoadingStill() {},
     MutationObserver: class {
       constructor(callback) { observer = callback; }
       observe() {}
