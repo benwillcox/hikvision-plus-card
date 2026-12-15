@@ -75,7 +75,7 @@ test("download acknowledges the request without claiming browser completion", as
   resolveSigning({ path: "/signed" });
   await pending;
   assert.equal(button.disabled, false);
-  assert.match(statusText.textContent, /Download requested.*check your browser/i);
+  assert.match(statusText.textContent, /Download requested.*take a moment/i);
   assert.equal(anchors.length, 1);
   assert.equal(anchors[0].download, "Front_Camera_2026-01-02_102030.mp4");
   assert.equal(anchors[0].href, "/signed");

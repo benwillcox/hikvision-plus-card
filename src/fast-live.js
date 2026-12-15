@@ -154,7 +154,7 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
     /* ---- the player deck: day on the left, transport in the middle ---- */
     .fl-deck {
       display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px;
-      padding: 12px 14px 10px;
+      position: relative; z-index: 4; padding: 12px 14px 10px;
     }
     .fl-day { display: inline-flex; align-items: center; gap: 2px; justify-self: start; }
     .fl-daylabel {
@@ -178,12 +178,7 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
     .fl-sub { display: block; margin-top: 3px; font-size: 12px; color: var(--fl-muted); white-space: nowrap; }
     .fl-tools { display: inline-flex; align-items: center; gap: 2px; justify-self: end; }
     .fl-download-status {
-      display: flex; align-items: center; gap: 8px; padding: 6px 14px;
-      color: var(--fl-text); font-size: 13px;
-    }
-    .fl-download-status[hidden] { display: none; }
-    .fl-download-status button {
-      border: 0; background: none; color: inherit; font-size: 20px; cursor: pointer;
+      background: var(--fl-ink); color: var(--fl-text); border-color: var(--fl-line);
     }
     .fl-quiet {
       appearance: none; -webkit-appearance: none; height: var(--fl-tap);
@@ -360,7 +355,7 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
     .fl-main > .grid { display: contents; }
     :host([wall]) .tile { border-radius: 6px; }
     :host([wall]) .tile.active { display: none; }
-    .fl-main > .fl-deck, .fl-main > .fl-download-status, .fl-main > .fl-tl, .fl-main > .fast-filter, .fl-main > .err { grid-column: 1 / -1; order: 2; }
+    .fl-main > .fl-deck, .fl-main > .fl-tl, .fl-main > .fast-filter, .fl-main > .err { grid-column: 1 / -1; order: 2; }
     .fl-main > .fast-strip { display: none !important; }
     :host([wall]) .modes { display: none; }
     :host([wall]) .timeline { height: 76px; }
@@ -1979,12 +1974,14 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
           "</div>" +
           '<div class="fl-tools">' +
           `<select class="fl-quiet" id="len" title="How much video to play and save" aria-label="Clip length">${lengths}</select>` +
+          '<div class="fl-download-wrap">' +
           icon('id="download"', "Save clip", CHEVRON.save, 22, this._downloadUrl ? "" : "disabled") +
-          "</div>" +
-          "</div>" +
           '<div class="fl-download-status" id="download-status" hidden>' +
           '<span role="status" aria-live="polite"></span>' +
           '<button type="button" id="download-dismiss" aria-label="Dismiss download message">×</button></div>' +
+          "</div>" +
+          "</div>" +
+          "</div>" +
           `<div class="fl-tl"><div class="timeline" id="timeline">${this._timelineInner()}</div>` +
           '<div class="fl-ghost"><span></span></div></div>' +
           `<div class="fast-filter"><div class="fl-seg">${chips}</div>` +

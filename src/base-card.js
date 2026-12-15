@@ -141,9 +141,23 @@ const STYLE = `
   .controls {
     display: flex; align-items: center; gap: 8px;
     padding: 8px 12px; flex-wrap: wrap;
-    position: relative; z-index: 1;
+    position: relative; z-index: 4;
     background: var(--card-background-color, #fff);
     color: var(--primary-text-color);
+  }
+  .fl-download-wrap { position: relative; display: inline-flex; flex: none; }
+  .fl-download-status {
+    position: absolute; right: 0; bottom: calc(100% + 6px); z-index: 5;
+    display: flex; align-items: flex-start; gap: 8px;
+    box-sizing: border-box; width: min(240px, calc(100vw - 32px)); padding: 10px 12px;
+    border: 1px solid var(--divider-color, #ccc); border-radius: 10px;
+    background: var(--card-background-color, #fff); color: var(--primary-text-color, #212121);
+    box-shadow: 0 4px 16px rgba(0,0,0,.25); font-size: 13px; line-height: 1.35;
+  }
+  .fl-download-status[hidden] { display: none; }
+  .fl-download-status button {
+    flex: none; border: 0; padding: 0; background: none; color: inherit;
+    font-size: 20px; line-height: 1; cursor: pointer;
   }
   .controls input[type="date"], .controls select {
     background: var(--card-background-color); color: var(--primary-text-color);
@@ -443,7 +457,7 @@ class HikvisionNvrCard extends HTMLElement {
       } finally {
         a.remove();
       }
-      this._downloadStatus = "Download requested. Preparation may take a moment; check your browser for progress or errors.";
+      this._downloadStatus = "Download requested. It may take a moment to start.";
     } catch (err) {
       this._downloadStatus = null;
       this._error = `Download failed: ${errText(err)}`;
@@ -630,11 +644,13 @@ class HikvisionNvrCard extends HTMLElement {
         <button class="icon-btn" id="panleft" ${zoomed ? "" : "disabled"} title="Move the view earlier">◀</button>
         <button class="icon-btn" id="panright" ${zoomed ? "" : "disabled"} title="Move the view later">▶</button>
         <button class="icon-btn" id="zoomout" ${zoomed ? "" : "disabled"} title="Show the whole day">Whole day</button>
-        <button class="icon-btn" id="download" ${this._downloadUrl ? "" : "disabled"}>Download</button>
-      </div>
-      <div class="fl-download-status" id="download-status" hidden>
-        <span role="status" aria-live="polite"></span>
-        <button type="button" id="download-dismiss" aria-label="Dismiss download message">×</button>
+        <div class="fl-download-wrap">
+          <button class="icon-btn" id="download" ${this._downloadUrl ? "" : "disabled"}>Download</button>
+          <div class="fl-download-status" id="download-status" hidden>
+            <span role="status" aria-live="polite"></span>
+            <button type="button" id="download-dismiss" aria-label="Dismiss download message">×</button>
+          </div>
+        </div>
       </div>
       <div class="timeline" id="timeline">${this._timelineInner()}</div>
     `;
