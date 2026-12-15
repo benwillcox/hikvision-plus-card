@@ -817,7 +817,7 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
           row.classList.add("fl-picked");
           haptic("light");
           // A ring: the PTZ only starts recording as it turns to the door.
-          W.goHistory(host, link.channel, ring ? time + 1000 : time - 5000);
+          W.goHistory(host, link.channel, ring ? time + 1000 : time - 5000, time);
         };
         pill._flxOpen = open;
         pill.addEventListener("keydown", (event) => {
@@ -1910,9 +1910,6 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
             const row = path.find((el) => el.classList && el.classList.contains("fl-ev"));
             const host = row && path.find((el) => el.tagName && /-nvr-card$/i.test(el.tagName));
             if (!row || !host || !host.shadowRoot) return;
-            // See the no-recording check below: which moment this tap asked for.
-            const tapped = Number(String(row.dataset.key || "").split(":")[1]);
-            host._flxRowTap = Number.isFinite(tapped) ? { at: Date.now(), time: tapped } : null;
             // After the card has redrawn (Live -> History changes the bars' height).
             setTimeout(() => {
               // The tail of a swipe on the list is not a tap.
@@ -1941,52 +1938,48 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
     // for taps on a detection; timeline taps keep jumping to the next block.
     const basePlayFrom = proto._playFrom;
     if (basePlayFrom) {
-      // The detection must be inside a block that runs a few seconds past it,
-      // or in one starting within a minute (blocks under 2 min apart are
-      // already merged by the timeline's gap=120).
+      // Allow a block that contains the event or starts shortly afterwards.
       const covered = (blocks, t) => {
-        const inside = blocks.find((b) => t >= b.start && t + 5000 <= b.end);
+        const inside = blocks.find((b) => t >= b.start && t + 5000 < b.end);
         const next = blocks.find((b) => b.end > t + 5000);
         return !!inside || (!!next && next.start - t <= 60000);
       };
-      proto._playFrom = async function (when, ...rest) {
-        try {
-          const t = new Date(when).getTime();
-          const tap = this._flxRowTap;
-          // Only the play a detection tap asked for (its moment, give or take
-          // 10 s: rows play from 5 s before, ring PTZ pills 1 s after).
-          if (tap && Date.now() - tap.at < 15000 && Math.abs(t - tap.time) <= 10000) {
-            this._flxRowTap = null;
-            if (this._error === this._flxNoRec) this._error = null;
-            if (!covered(this._blocks || [], t) && this._loadTimeline) {
-              // The list may be from earlier (same camera, same day): fetch it
-              // again once, keeping the timeline's zoom.
-              const view = this._view;
-              await this._loadTimeline();
-              if (view && !this._error) this._view = view;
-            }
-            if (!covered(this._blocks || [], t)) {
-              this._playbackUrl = null;
-              this._downloadUrl = null;
-              this._cursor = null;
-              this._flPlayAt = null;
-              // A failed reload keeps its own message ("Timeline failed: ...").
-              if (!this._error) {
-                const fresh = Date.now() - t < 3 * 60000;
-                this._error = fresh
-                  ? "Not on the recorder yet: try again in a minute"
-                  : `No recording of this one: the recorder saved nothing around ${clock(t + 5000).slice(0, 5)}`;
-                this._flxNoRec = this._error;
-              }
+      proto._playFrom = async function (when, options = {}) {
+        const t = new Date(when).getTime();
+        const detectionTime = options.detectionTime;
+        if (Number.isFinite(detectionTime)) {
+          if (this._error === this._flxNoRec) this._error = null;
+          if (!covered(this._blocks || [], detectionTime - 5000) && this._loadTimeline) {
+            // The list may be from earlier (same camera, same day): fetch it
+            // again once, keeping the timeline's zoom.
+            const view = this._view;
+            const channel = this._selected;
+            const date = this._date;
+            await this._loadTimeline();
+            if (this._mode !== "playback" || this._selected !== channel || this._date !== date) return;
+            if (this._error) {
               this._render();
               return;
             }
+            if (view) this._view = view;
           }
-        } catch (_) {
-          /* play as before */
+          if (!covered(this._blocks || [], detectionTime - 5000)) {
+            const now = Date.now();
+            if (detectionTime <= now && now - detectionTime < 3 * 60000 && t < now) {
+              return basePlayFrom.call(this, when, { unindexedEnd: new Date(now) });
+            }
+            this._playbackUrl = null;
+            this._downloadUrl = null;
+            this._cursor = null;
+            this._flPlayAt = null;
+            this._error = `No recording of this one: the recorder saved nothing around ${clock(detectionTime).slice(0, 5)}`;
+            this._flxNoRec = this._error;
+            this._render();
+            return;
+          }
         }
         if (this._flxNoRec && this._error === this._flxNoRec) this._error = null;
-        return basePlayFrom.call(this, when, ...rest);
+        return basePlayFrom.call(this, when, options);
       };
     }
     // ---- 11. replays from the fast download ------------------------------------------

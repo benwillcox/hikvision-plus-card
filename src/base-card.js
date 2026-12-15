@@ -350,19 +350,25 @@ class HikvisionNvrCard extends HTMLElement {
     this._render();
   }
 
-  async _playFrom(when) {
-    // Clamp to the block the user clicked, so we never ask the NVR for a range
-    // that is mostly empty -- that is what makes seeking feel instant.
-    const block =
-      this._blocks.find((b) => when >= b.start && when <= b.end) ||
-      this._blocks.find((b) => b.end > when);
-    if (!block) return;
-    const from = when > block.start ? when : block.start;
+  async _playFrom(when, { detectionTime, unindexedEnd } = {}) {
+    // Ordinarily clamp to the indexed block; a recent detection can also be
+    // requested directly while the recorder's search index is catching up.
+    const blocks = Number.isFinite(detectionTime)
+      ? this._blocks.filter((b) => b.end.getTime() > detectionTime)
+      : this._blocks;
+    const block = !unindexedEnd && (
+      blocks.find((b) => when >= b.start && when <= b.end) ||
+      blocks.find((b) => b.end > when)
+    );
+    if (!block && !unindexedEnd) return;
+    const from = block && when < block.start ? block.start : when;
     // Ten minutes, not the whole block: ffmpeg starts sooner and seeking
     // elsewhere does not leave a long remux running behind you.
     const to = new Date(
-      Math.min(block.end.getTime(), from.getTime() + this._clipSeconds * 1000)
+      Math.min((block ? block.end : unindexedEnd).getTime(), from.getTime() + this._clipSeconds * 1000)
     );
+    if (to <= from) return;
+    this._flUnindexedUrl = null;
     this._cursor = from;
     this._render();
     try {
@@ -376,7 +382,8 @@ class HikvisionNvrCard extends HTMLElement {
       this._playbackUrl = data.mp4_url || data.hls_url;
       // A separate endpoint: playback streams in real time, saving pulls the
       // same footage from the NVR's bulk endpoint at full speed.
-      this._downloadUrl = data.download_url || data.mp4_url;
+      this._downloadUrl = unindexedEnd ? null : data.download_url || data.mp4_url;
+      this._flUnindexedUrl = unindexedEnd ? this._playbackUrl : null;
       this._error = null;
     } catch (err) {
       this._error = `Playback failed: ${errText(err)}`;
@@ -855,6 +862,17 @@ class HikvisionNvrCard extends HTMLElement {
     stage.appendChild(video);
   }
 
+  _watchUnindexedPlayback(video, stage, url) {
+    if (url !== this._flUnindexedUrl) return;
+    video.addEventListener("error", () => {
+      if (!stage.isConnected || this._playbackUrl !== url) return;
+      this._playbackUrl = null;
+      this._flUnindexedUrl = null;
+      this._error = "Recording not available yet: try again shortly";
+      this._render();
+    }, { once: true });
+  }
+
   /**
    * History is a plain fragmented-MP4 file, so <video> plays it directly with
    * native seeking and no HLS machinery at all. It is signed rather than sent
@@ -878,6 +896,7 @@ class HikvisionNvrCard extends HTMLElement {
     });
     stage.innerHTML = "";
     const video = document.createElement("video");
+    this._watchUnindexedPlayback(video, stage, url);
     video.src = this._absolute(path);
     video.autoplay = true;
     video.muted = true;

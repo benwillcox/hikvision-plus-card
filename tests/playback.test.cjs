@@ -18,6 +18,129 @@ const detectionHelpers = () => {
   );
 };
 
+const detectionPlayback = () => {
+  const base = source("base-card.js");
+  const start = base.indexOf("  async _playFrom(when,");
+  const end = base.indexOf("\n  async _liveUrl()", start);
+  assert.ok(start >= 0 && end > start);
+  const proto = vm.runInNewContext(`({${base.slice(start, end)}})`, { errText: String });
+  const extras = source("wall-extras.js");
+  const wrapperStart = extras.indexOf("    const basePlayFrom = proto._playFrom;");
+  const wrapperEnd = extras.indexOf("    // ---- 11. replays", wrapperStart);
+  assert.ok(wrapperStart >= 0 && wrapperEnd > wrapperStart);
+  vm.runInNewContext(extras.slice(wrapperStart, wrapperEnd), {
+    proto, clock: () => "10:00:00",
+  });
+  return proto;
+};
+
+test("recent unindexed detections request direct playback through now", async () => {
+  const proto = detectionPlayback();
+  const detectionTime = Date.now() - 2000;
+  const start = new Date(detectionTime - 5000);
+  const host = Object.assign(Object.create(proto), {
+    _mode: "playback", _selected: 1, _date: "today",
+    _device: { id: "nvr" }, _clipSeconds: 600, _view: { from: 0.2, to: 0.5 },
+    _blocks: [{ start: new Date(detectionTime - 60000), end: new Date(detectionTime - 1000) }],
+    _render() {},
+    async _loadTimeline() { this._view = { from: 0, to: 1 }; this._error = null; },
+    async _api(path) {
+      this.request = path;
+      return { mp4_url: "clip", download_url: "save" };
+    },
+  });
+  const before = Date.now();
+  await host._playFrom(start, { detectionTime });
+  const params = new URLSearchParams(host.request.split("?")[1]);
+  assert.equal(new Date(params.get("start")).getTime(), start.getTime());
+  assert.ok(new Date(params.get("end")).getTime() >= before);
+  assert.ok(new Date(params.get("end")).getTime() <= Date.now());
+  assert.equal(host._playbackUrl, "clip");
+  assert.equal(host._downloadUrl, null);
+  assert.equal(host._flUnindexedUrl, "clip");
+  assert.equal(host._view.from, 0.2);
+});
+
+test("indexed detections keep normal playback and old missing detections report an error", async () => {
+  const proto = detectionPlayback();
+  const detectionTime = Date.now() - 600000;
+  const start = new Date(detectionTime - 5000);
+  const host = Object.assign(Object.create(proto), {
+    _mode: "playback", _selected: 1, _date: "today",
+    _device: { id: "nvr" }, _clipSeconds: 600,
+    _blocks: [{ start: new Date(detectionTime - 60000), end: new Date(detectionTime + 30000) }],
+    _render() {},
+    async _loadTimeline() { this._error = null; },
+    async _api(path) { this.request = path; return { mp4_url: "clip", download_url: "save" }; },
+  });
+  await host._playFrom(start, { detectionTime });
+  assert.equal(host._downloadUrl, "save");
+  assert.equal(new Date(new URLSearchParams(host.request.split("?")[1]).get("end")).getTime(),
+    detectionTime + 30000);
+  host._blocks = [];
+  host.request = null;
+  await host._playFrom(start, { detectionTime });
+  assert.equal(host.request, null);
+  assert.match(host._error, /No recording of this one/);
+  assert.equal(host._playbackUrl, null);
+});
+
+test("detection playback skips a preceding block that ends before the event", async () => {
+  const proto = detectionPlayback();
+  const detectionTime = Date.now() - 600000;
+  const host = Object.assign(Object.create(proto), {
+    _mode: "playback", _selected: 1, _date: "today",
+    _device: { id: "nvr" }, _clipSeconds: 600,
+    _blocks: [
+      { start: new Date(detectionTime - 30000), end: new Date(detectionTime - 1000) },
+      { start: new Date(detectionTime + 1000), end: new Date(detectionTime + 30000) },
+    ],
+    _render() {},
+    async _api(path) { this.request = path; return { mp4_url: "clip" }; },
+  });
+  await host._playFrom(new Date(detectionTime - 5000), { detectionTime });
+  const params = new URLSearchParams(host.request.split("?")[1]);
+  assert.equal(new Date(params.get("start")).getTime(), detectionTime + 1000);
+});
+
+test("a failed timeline refresh does not start speculative playback", async () => {
+  const proto = detectionPlayback();
+  const host = Object.assign(Object.create(proto), {
+    _mode: "playback", _selected: 1, _date: "today", _blocks: [],
+    _render() { this.rendered = true; },
+    async _loadTimeline() { this._error = "Timeline failed: unavailable"; },
+    async _api() { throw new Error("unexpected playback request"); },
+  });
+  const detectionTime = Date.now() - 1000;
+  await host._playFrom(new Date(detectionTime - 5000), { detectionTime });
+  assert.equal(host._error, "Timeline failed: unavailable");
+  assert.equal(host.rendered, true);
+});
+
+test("unindexed playback surfaces video errors without affecting a newer selection", () => {
+  const text = source("base-card.js");
+  const start = text.indexOf("  _watchUnindexedPlayback(");
+  const end = text.indexOf("\n  /**", start);
+  assert.ok(start >= 0 && end > start);
+  const { _watchUnindexedPlayback } = vm.runInNewContext(`({${text.slice(start, end)}})`);
+  const listeners = {};
+  const video = { addEventListener(name, callback) { listeners[name] = callback; } };
+  const stage = { isConnected: true };
+  const host = {
+    _flUnindexedUrl: "clip", _playbackUrl: "clip",
+    _render() { this.rendered = true; },
+  };
+  _watchUnindexedPlayback.call(host, video, stage, "clip");
+  host._playbackUrl = "another";
+  listeners.error();
+  assert.equal(host._playbackUrl, "another");
+  host._playbackUrl = "clip";
+  listeners.error();
+  assert.equal(host._playbackUrl, null);
+  assert.match(host._error, /not available yet/i);
+  assert.equal(host.rendered, true);
+});
+
 test("fullscreen live player fills the box and retains fitted status bounds", () => {
   const text = source("fast-live.js");
   const start = text.indexOf("  const fitFull =");
@@ -211,18 +334,25 @@ test("detection list groups events without dropping groups without images", () =
     _mode: "playback", _selected: 1, _channels: [{ id: 1, name: "Camera" }],
     _detections: detections, shadowRoot: root,
   };
+  let opened;
   const createElement = () => ({
-    dataset: {}, classList: { add() {} }, lastChild: {}, addEventListener() {},
+    dataset: {}, classList: { add() {} }, lastChild: {}, handlers: {},
+    addEventListener(name, callback) { (this.handlers[name] ||= []).push(callback); },
   });
   const paintSide = vm.runInNewContext(`${text.slice(start, end)}\npaintSide`, {
     isWall: () => true, filterOf: (value) => value._detectionFilter || "all", iconSvg: () => "",
     CHIP_WORD_ONE: { person: "Person", vehicle: "Vehicle" }, clock: () => "10:00:00",
     document: { createElement }, console, groupDetections: detectionHelpers().groupDetections,
+    goHistory: (...args) => { opened = args; },
   });
   paintSide(host);
   assert.equal(list.children.length, 45);
   assert.match(list.children[0].innerHTML, /No image/);
   assert.equal(new Set(list.children.map((row) => row.dataset.key)).size, 45);
+  list.children[0].handlers.click[1]();
+  assert.equal(opened[1], 1);
+  assert.equal(opened[2], opened[3] - 5000);
+  assert.equal(opened[3], 100000 + 44 * 21000);
   detections[0].kind = "person";
   detections[1].kind = "person";
   host._detectionFilter = "vehicle";

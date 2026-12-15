@@ -170,7 +170,7 @@ Photos are never deleted unless you ask: with `ring_photo_days: 14`, a wall open
 | The PTZ has no dots but you know it saw people | Twin-lens cameras file detections under the panoramic lens. Check `ptz.linked` points at it. |
 | The card doesn't appear after an update | Hard-refresh the browser (Ctrl+Shift+R), or *Settings → Reset frontend cache* in the app. |
 | Replays on iPhone / iPad take a while | Turn on `apple_fast_replays: true`. Without it, 10-20 s to start is normal: that's Home Assistant's streaming route. |
-| A detection says "No recording of this one" | The recorder saved no video for that moment (check the camera's recording schedule / event triggers on the recorder). "Not on the recorder yet" means it's under 3 minutes old: try again shortly. |
+| A detection says "No recording of this one" | The recorder saved no video for that moment (check the camera's recording schedule / event triggers on the recorder). For a recent detection, "Recording not available yet" means the recorder could not play it yet; try again shortly. Saving becomes available once the recording appears on the timeline. |
 
 ## Replays
 

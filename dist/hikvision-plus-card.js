@@ -1107,19 +1107,25 @@ class HikvisionNvrCard extends HTMLElement {
     this._render();
   }
 
-  async _playFrom(when) {
-    // Clamp to the block the user clicked, so we never ask the NVR for a range
-    // that is mostly empty -- that is what makes seeking feel instant.
-    const block =
-      this._blocks.find((b) => when >= b.start && when <= b.end) ||
-      this._blocks.find((b) => b.end > when);
-    if (!block) return;
-    const from = when > block.start ? when : block.start;
+  async _playFrom(when, { detectionTime, unindexedEnd } = {}) {
+    // Ordinarily clamp to the indexed block; a recent detection can also be
+    // requested directly while the recorder's search index is catching up.
+    const blocks = Number.isFinite(detectionTime)
+      ? this._blocks.filter((b) => b.end.getTime() > detectionTime)
+      : this._blocks;
+    const block = !unindexedEnd && (
+      blocks.find((b) => when >= b.start && when <= b.end) ||
+      blocks.find((b) => b.end > when)
+    );
+    if (!block && !unindexedEnd) return;
+    const from = block && when < block.start ? block.start : when;
     // Ten minutes, not the whole block: ffmpeg starts sooner and seeking
     // elsewhere does not leave a long remux running behind you.
     const to = new Date(
-      Math.min(block.end.getTime(), from.getTime() + this._clipSeconds * 1000)
+      Math.min((block ? block.end : unindexedEnd).getTime(), from.getTime() + this._clipSeconds * 1000)
     );
+    if (to <= from) return;
+    this._flUnindexedUrl = null;
     this._cursor = from;
     this._render();
     try {
@@ -1133,7 +1139,8 @@ class HikvisionNvrCard extends HTMLElement {
       this._playbackUrl = data.mp4_url || data.hls_url;
       // A separate endpoint: playback streams in real time, saving pulls the
       // same footage from the NVR's bulk endpoint at full speed.
-      this._downloadUrl = data.download_url || data.mp4_url;
+      this._downloadUrl = unindexedEnd ? null : data.download_url || data.mp4_url;
+      this._flUnindexedUrl = unindexedEnd ? this._playbackUrl : null;
       this._error = null;
     } catch (err) {
       this._error = `Playback failed: ${errText(err)}`;
@@ -1612,6 +1619,17 @@ class HikvisionNvrCard extends HTMLElement {
     stage.appendChild(video);
   }
 
+  _watchUnindexedPlayback(video, stage, url) {
+    if (url !== this._flUnindexedUrl) return;
+    video.addEventListener("error", () => {
+      if (!stage.isConnected || this._playbackUrl !== url) return;
+      this._playbackUrl = null;
+      this._flUnindexedUrl = null;
+      this._error = "Recording not available yet: try again shortly";
+      this._render();
+    }, { once: true });
+  }
+
   /**
    * History is a plain fragmented-MP4 file, so <video> plays it directly with
    * native seeking and no HLS machinery at all. It is signed rather than sent
@@ -1635,6 +1653,7 @@ class HikvisionNvrCard extends HTMLElement {
     });
     stage.innerHTML = "";
     const video = document.createElement("video");
+    this._watchUnindexedPlayback(video, stage, url);
     video.src = this._absolute(path);
     video.autoplay = true;
     video.muted = true;
@@ -3323,7 +3342,7 @@ customElements.whenDefined("hikvision-plus-card").then(() => {
           '<img alt="" draggable="false">' +
           `<span>${iconSvg(detection.kind, 14, false)}${clock(detection.time)}</span>`;
         button.addEventListener("click", () =>
-          host._playFrom(new Date(detection.time - 5000))
+          host._playFrom(new Date(detection.time - 5000), { detectionTime: detection.time })
         );
         strip.appendChild(button);
         observer.observe(button);
@@ -3859,7 +3878,7 @@ customElements.whenDefined("hikvision-plus-card").then(() => {
             direction > 0
               ? times.find((t) => t > now + 6000)
               : [...times].reverse().find((t) => t < now + 4000);
-          if (target !== undefined) this._playFrom(new Date(target - 5000));
+          if (target !== undefined) this._playFrom(new Date(target - 5000), { detectionTime: target });
         };
         const next = card.querySelector("#next");
         const prev = card.querySelector("#prev");
@@ -4096,6 +4115,7 @@ customElements.whenDefined("hikvision-plus-card").then(() => {
       if (!data.hls_url) throw new Error("no HLS URL returned");
       stage.innerHTML = "";
       const video = document.createElement("video");
+      this._watchUnindexedPlayback(video, stage, url);
       video.src = this._absolute(data.hls_url);
       video.autoplay = true;
       video.muted = true;
@@ -4572,7 +4592,7 @@ customElements.whenDefined("hikvision-plus-card").then(() => {
     `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
   // Jump into History for a camera at a moment (from the list or the Live timeline).
-  const goHistory = async (host, channel, time) => {
+  const goHistory = async (host, channel, time, detectionTime) => {
     try {
       const sameDay = host._mode === "playback" && host._selected === channel &&
         host._date === isoDay(new Date(time)) && (host._blocks || []).length;
@@ -4584,7 +4604,7 @@ customElements.whenDefined("hikvision-plus-card").then(() => {
         host._date = isoDay(new Date(time));
         await host._loadTimeline();
       }
-      host._playFrom(new Date(time));
+      await host._playFrom(new Date(time), { detectionTime });
     } catch (err) {
       console.warn("nvr fast-live: could not open that moment", err);
     }
@@ -4700,7 +4720,7 @@ customElements.whenDefined("hikvision-plus-card").then(() => {
           `<span class="fl-ev-what">${iconSvg(row.kind, 16, false)}${CHIP_WORD_ONE[row.kind] || ""}</span>` +
           '<span class="fl-ev-meta"></span>';
         button.lastChild.textContent = `${names[row.ch] || ""}, ${clock(row.time)}`;
-        button.addEventListener("click", () => goHistory(host, row.ch, row.time - 5000));
+        button.addEventListener("click", () => goHistory(host, row.ch, row.time - 5000, row.time));
         list.appendChild(button);
         if (!row.picture) continue;
         const img = button.firstChild;
@@ -5811,7 +5831,7 @@ customElements.whenDefined("hikvision-plus-card").then(() => {
           row.classList.add("fl-picked");
           haptic("light");
           // A ring: the PTZ only starts recording as it turns to the door.
-          W.goHistory(host, link.channel, ring ? time + 1000 : time - 5000);
+          W.goHistory(host, link.channel, ring ? time + 1000 : time - 5000, time);
         };
         pill._flxOpen = open;
         pill.addEventListener("keydown", (event) => {
@@ -6904,9 +6924,6 @@ customElements.whenDefined("hikvision-plus-card").then(() => {
             const row = path.find((el) => el.classList && el.classList.contains("fl-ev"));
             const host = row && path.find((el) => el.tagName && /-nvr-card$/i.test(el.tagName));
             if (!row || !host || !host.shadowRoot) return;
-            // See the no-recording check below: which moment this tap asked for.
-            const tapped = Number(String(row.dataset.key || "").split(":")[1]);
-            host._flxRowTap = Number.isFinite(tapped) ? { at: Date.now(), time: tapped } : null;
             // After the card has redrawn (Live -> History changes the bars' height).
             setTimeout(() => {
               // The tail of a swipe on the list is not a tap.
@@ -6935,52 +6952,48 @@ customElements.whenDefined("hikvision-plus-card").then(() => {
     // for taps on a detection; timeline taps keep jumping to the next block.
     const basePlayFrom = proto._playFrom;
     if (basePlayFrom) {
-      // The detection must be inside a block that runs a few seconds past it,
-      // or in one starting within a minute (blocks under 2 min apart are
-      // already merged by the timeline's gap=120).
+      // Allow a block that contains the event or starts shortly afterwards.
       const covered = (blocks, t) => {
-        const inside = blocks.find((b) => t >= b.start && t + 5000 <= b.end);
+        const inside = blocks.find((b) => t >= b.start && t + 5000 < b.end);
         const next = blocks.find((b) => b.end > t + 5000);
         return !!inside || (!!next && next.start - t <= 60000);
       };
-      proto._playFrom = async function (when, ...rest) {
-        try {
-          const t = new Date(when).getTime();
-          const tap = this._flxRowTap;
-          // Only the play a detection tap asked for (its moment, give or take
-          // 10 s: rows play from 5 s before, ring PTZ pills 1 s after).
-          if (tap && Date.now() - tap.at < 15000 && Math.abs(t - tap.time) <= 10000) {
-            this._flxRowTap = null;
-            if (this._error === this._flxNoRec) this._error = null;
-            if (!covered(this._blocks || [], t) && this._loadTimeline) {
-              // The list may be from earlier (same camera, same day): fetch it
-              // again once, keeping the timeline's zoom.
-              const view = this._view;
-              await this._loadTimeline();
-              if (view && !this._error) this._view = view;
-            }
-            if (!covered(this._blocks || [], t)) {
-              this._playbackUrl = null;
-              this._downloadUrl = null;
-              this._cursor = null;
-              this._flPlayAt = null;
-              // A failed reload keeps its own message ("Timeline failed: ...").
-              if (!this._error) {
-                const fresh = Date.now() - t < 3 * 60000;
-                this._error = fresh
-                  ? "Not on the recorder yet: try again in a minute"
-                  : `No recording of this one: the recorder saved nothing around ${clock(t + 5000).slice(0, 5)}`;
-                this._flxNoRec = this._error;
-              }
+      proto._playFrom = async function (when, options = {}) {
+        const t = new Date(when).getTime();
+        const detectionTime = options.detectionTime;
+        if (Number.isFinite(detectionTime)) {
+          if (this._error === this._flxNoRec) this._error = null;
+          if (!covered(this._blocks || [], detectionTime - 5000) && this._loadTimeline) {
+            // The list may be from earlier (same camera, same day): fetch it
+            // again once, keeping the timeline's zoom.
+            const view = this._view;
+            const channel = this._selected;
+            const date = this._date;
+            await this._loadTimeline();
+            if (this._mode !== "playback" || this._selected !== channel || this._date !== date) return;
+            if (this._error) {
               this._render();
               return;
             }
+            if (view) this._view = view;
           }
-        } catch (_) {
-          /* play as before */
+          if (!covered(this._blocks || [], detectionTime - 5000)) {
+            const now = Date.now();
+            if (detectionTime <= now && now - detectionTime < 3 * 60000 && t < now) {
+              return basePlayFrom.call(this, when, { unindexedEnd: new Date(now) });
+            }
+            this._playbackUrl = null;
+            this._downloadUrl = null;
+            this._cursor = null;
+            this._flPlayAt = null;
+            this._error = `No recording of this one: the recorder saved nothing around ${clock(detectionTime).slice(0, 5)}`;
+            this._flxNoRec = this._error;
+            this._render();
+            return;
+          }
         }
         if (this._flxNoRec && this._error === this._flxNoRec) this._error = null;
-        return basePlayFrom.call(this, when, ...rest);
+        return basePlayFrom.call(this, when, options);
       };
     }
     // ---- 11. replays from the fast download ------------------------------------------

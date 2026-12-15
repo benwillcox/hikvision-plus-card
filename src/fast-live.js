@@ -1490,7 +1490,7 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
           '<img alt="" draggable="false">' +
           `<span>${iconSvg(detection.kind, 14, false)}${clock(detection.time)}</span>`;
         button.addEventListener("click", () =>
-          host._playFrom(new Date(detection.time - 5000))
+          host._playFrom(new Date(detection.time - 5000), { detectionTime: detection.time })
         );
         strip.appendChild(button);
         observer.observe(button);
@@ -2026,7 +2026,7 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
             direction > 0
               ? times.find((t) => t > now + 6000)
               : [...times].reverse().find((t) => t < now + 4000);
-          if (target !== undefined) this._playFrom(new Date(target - 5000));
+          if (target !== undefined) this._playFrom(new Date(target - 5000), { detectionTime: target });
         };
         const next = card.querySelector("#next");
         const prev = card.querySelector("#prev");
@@ -2263,6 +2263,7 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
       if (!data.hls_url) throw new Error("no HLS URL returned");
       stage.innerHTML = "";
       const video = document.createElement("video");
+      this._watchUnindexedPlayback(video, stage, url);
       video.src = this._absolute(data.hls_url);
       video.autoplay = true;
       video.muted = true;
@@ -2739,7 +2740,7 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
     `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
   // Jump into History for a camera at a moment (from the list or the Live timeline).
-  const goHistory = async (host, channel, time) => {
+  const goHistory = async (host, channel, time, detectionTime) => {
     try {
       const sameDay = host._mode === "playback" && host._selected === channel &&
         host._date === isoDay(new Date(time)) && (host._blocks || []).length;
@@ -2751,7 +2752,7 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
         host._date = isoDay(new Date(time));
         await host._loadTimeline();
       }
-      host._playFrom(new Date(time));
+      await host._playFrom(new Date(time), { detectionTime });
     } catch (err) {
       console.warn("nvr fast-live: could not open that moment", err);
     }
@@ -2867,7 +2868,7 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
           `<span class="fl-ev-what">${iconSvg(row.kind, 16, false)}${CHIP_WORD_ONE[row.kind] || ""}</span>` +
           '<span class="fl-ev-meta"></span>';
         button.lastChild.textContent = `${names[row.ch] || ""}, ${clock(row.time)}`;
-        button.addEventListener("click", () => goHistory(host, row.ch, row.time - 5000));
+        button.addEventListener("click", () => goHistory(host, row.ch, row.time - 5000, row.time));
         list.appendChild(button);
         if (!row.picture) continue;
         const img = button.firstChild;
