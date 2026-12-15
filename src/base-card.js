@@ -225,7 +225,10 @@ class HikvisionNvrCard extends HTMLElement {
   }
 
   connectedCallback() {
-    if (this._hass && !this._loading) this._startSnapshots();
+    if (this._hass && !this._loading) {
+      this._startSnapshots();
+      if (this._liveStagePending) this._renderStage(this.shadowRoot.querySelector("#stage"));
+    }
     document.addEventListener("visibilitychange", this._onVisibility);
   }
 
@@ -765,9 +768,23 @@ class HikvisionNvrCard extends HTMLElement {
     return false;
   }
 
+  _deferLiveStage(stage) {
+    if (stage.isConnected) return false;
+    if (this._mode === "live" && this.shadowRoot.querySelector("#stage") === stage) {
+      this._liveStagePending = true;
+      stage.dataset.url = "";
+    }
+    return true;
+  }
+
   async _renderStage(stage) {
     if (!stage || !this._selected) return;
-    if (this._mode === "live") return this._renderLive(stage);
+    if (this._mode === "live") {
+      if (this._deferLiveStage(stage)) return;
+      this._liveStagePending = false;
+      return this._renderLive(stage);
+    }
+    this._liveStagePending = false;
     return this._renderPlayback(stage);
   }
 
@@ -799,6 +816,8 @@ class HikvisionNvrCard extends HTMLElement {
     if (stage.dataset.url === key) return;
 
     await ensurePlayer();
+    if (this._deferLiveStage(stage) || this._mode !== "live" ||
+        this.shadowRoot.querySelector("#stage") !== stage || key !== `live:${this._selected}`) return;
     const channel = this._channels.find((c) => c.id === this._selected);
     const stateObj = channel && this._hass.states[channel.entity_id];
 
@@ -836,7 +855,10 @@ class HikvisionNvrCard extends HTMLElement {
 
   /** The fallback: our own HLS URL, remuxed server-side by ffmpeg. */
   async _renderHlsLive(stage) {
+    const channel = this._selected;
     const url = await this._liveUrl().catch(() => null);
+    if (this._deferLiveStage(stage) || this._mode !== "live" ||
+        this.shadowRoot.querySelector("#stage") !== stage || this._selected !== channel) return;
     if (!url) return this._overlay(stage, this._error || "Starting stream\u2026");
     stage.dataset.url = url;
     stage.innerHTML = "";

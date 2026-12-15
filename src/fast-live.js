@@ -690,7 +690,7 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
         },
       ],
       live: {
-        show_image_during_load: !tile,
+        show_image_during_load: false,
         draggable: false,
         zoomable: false,
         // Sound on by default, unless the viewer has muted it this session.
@@ -1225,7 +1225,7 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
     try {
       const card = await buildCard(this, entry);
       // The user may have picked another camera or mode while this loaded.
-      if (!stage.isConnected || stage.dataset.url !== key) return;
+      if (this._deferLiveStage(stage) || stage.dataset.url !== key) return;
       stage.append(card, makeLayer(this, stage, card));
       this._fastLiveCard = card;
       renderButtons(this, stage, entry);
@@ -1236,6 +1236,7 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
       fitStage(this);
     } catch (err) {
       console.warn("nvr fast-live: falling back to the card's own live view", err);
+      if (this._deferLiveStage(stage)) return;
       stage.dataset.url = "";
       return renderPlainLive(this, stage);
     }

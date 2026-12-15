@@ -141,6 +141,70 @@ test("unindexed playback surfaces video errors without affecting a newer selecti
   assert.equal(host.rendered, true);
 });
 
+test("live stage rendered while detached starts on connection", async () => {
+  const text = source("base-card.js");
+  const connectStart = text.indexOf("  connectedCallback() {");
+  const connectEnd = text.indexOf("\n  disconnectedCallback()", connectStart);
+  const stageStart = text.indexOf("  _deferLiveStage(stage) {");
+  const stageEnd = text.indexOf("\n  /** An error", stageStart);
+  assert.ok(connectStart >= 0 && connectEnd > connectStart && stageStart >= 0 && stageEnd > stageStart);
+  const methods = vm.runInNewContext(
+    `class Card {${text.slice(connectStart, connectEnd)}${text.slice(stageStart, stageEnd)}}; Card.prototype`,
+    { document: { addEventListener() {} } }
+  );
+  const stage = { isConnected: false, dataset: { url: "stale" } };
+  const host = Object.assign(Object.create(methods), {
+    _mode: "live", _selected: 1, _hass: {}, _loading: false,
+    shadowRoot: { querySelector: () => stage },
+    _startSnapshots() {},
+    _renderLive(actual) { this.started = actual; },
+  });
+  await host._renderStage(stage);
+  assert.equal(host.started, undefined);
+  assert.equal(host._liveStagePending, true);
+  assert.equal(stage.dataset.url, "");
+  stage.isConnected = true;
+  host.connectedCallback();
+  assert.equal(host.started, stage);
+  assert.equal(host._liveStagePending, false);
+  host.started = null;
+  host.connectedCallback();
+  assert.equal(host.started, null);
+  stage.isConnected = false;
+  stage.dataset.url = "fast:1";
+  assert.equal(host._deferLiveStage(stage), true);
+  assert.equal(host._liveStagePending, true);
+  assert.equal(stage.dataset.url, "");
+  host._liveStagePending = false;
+  host.shadowRoot.querySelector = () => ({});
+  assert.equal(host._deferLiveStage(stage), true);
+  assert.equal(host._liveStagePending, false);
+});
+
+test("advanced live player uses the stage still instead of its own loading image", async () => {
+  const text = source("fast-live.js");
+  const start = text.indexOf("  const subStream =");
+  const end = text.indexOf("  // ---- next / previous camera", start);
+  assert.ok(start >= 0 && end > start);
+  const configs = [];
+  const buildCard = vm.runInNewContext(`${text.slice(start, end)}\nbuildCard`, {
+    window: { loadCardHelpers: async () => ({
+      createCardElement: async (config) => {
+        configs.push(config);
+        return { style: { setProperty() {} } };
+      },
+    }) },
+    navigator: { userAgent: "" },
+    isWall: () => true,
+  });
+  const host = { _config: {}, _hass: {} };
+  await buildCard(host, { entity: "camera.test" }, false);
+  await buildCard(host, { entity: "camera.test" }, true);
+  assert.equal(configs[0].live.show_image_during_load, false);
+  assert.equal(configs[0].cameras_global.dimensions.layout.fit, "contain");
+  assert.equal(configs[1].live.show_image_during_load, false);
+});
+
 test("fullscreen live player fills the box and retains fitted status bounds", () => {
   const text = source("fast-live.js");
   const start = text.indexOf("  const fitFull =");

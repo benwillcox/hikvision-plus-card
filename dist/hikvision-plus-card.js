@@ -982,7 +982,10 @@ class HikvisionNvrCard extends HTMLElement {
   }
 
   connectedCallback() {
-    if (this._hass && !this._loading) this._startSnapshots();
+    if (this._hass && !this._loading) {
+      this._startSnapshots();
+      if (this._liveStagePending) this._renderStage(this.shadowRoot.querySelector("#stage"));
+    }
     document.addEventListener("visibilitychange", this._onVisibility);
   }
 
@@ -1522,9 +1525,23 @@ class HikvisionNvrCard extends HTMLElement {
     return false;
   }
 
+  _deferLiveStage(stage) {
+    if (stage.isConnected) return false;
+    if (this._mode === "live" && this.shadowRoot.querySelector("#stage") === stage) {
+      this._liveStagePending = true;
+      stage.dataset.url = "";
+    }
+    return true;
+  }
+
   async _renderStage(stage) {
     if (!stage || !this._selected) return;
-    if (this._mode === "live") return this._renderLive(stage);
+    if (this._mode === "live") {
+      if (this._deferLiveStage(stage)) return;
+      this._liveStagePending = false;
+      return this._renderLive(stage);
+    }
+    this._liveStagePending = false;
     return this._renderPlayback(stage);
   }
 
@@ -1556,6 +1573,8 @@ class HikvisionNvrCard extends HTMLElement {
     if (stage.dataset.url === key) return;
 
     await ensurePlayer();
+    if (this._deferLiveStage(stage) || this._mode !== "live" ||
+        this.shadowRoot.querySelector("#stage") !== stage || key !== `live:${this._selected}`) return;
     const channel = this._channels.find((c) => c.id === this._selected);
     const stateObj = channel && this._hass.states[channel.entity_id];
 
@@ -1593,7 +1612,10 @@ class HikvisionNvrCard extends HTMLElement {
 
   /** The fallback: our own HLS URL, remuxed server-side by ffmpeg. */
   async _renderHlsLive(stage) {
+    const channel = this._selected;
     const url = await this._liveUrl().catch(() => null);
+    if (this._deferLiveStage(stage) || this._mode !== "live" ||
+        this.shadowRoot.querySelector("#stage") !== stage || this._selected !== channel) return;
     if (!url) return this._overlay(stage, this._error || "Starting stream\u2026");
     stage.dataset.url = url;
     stage.innerHTML = "";
@@ -2542,7 +2564,7 @@ customElements.whenDefined("hikvision-plus-card").then(() => {
         },
       ],
       live: {
-        show_image_during_load: !tile,
+        show_image_during_load: false,
         draggable: false,
         zoomable: false,
         // Sound on by default, unless the viewer has muted it this session.
@@ -3077,7 +3099,7 @@ customElements.whenDefined("hikvision-plus-card").then(() => {
     try {
       const card = await buildCard(this, entry);
       // The user may have picked another camera or mode while this loaded.
-      if (!stage.isConnected || stage.dataset.url !== key) return;
+      if (this._deferLiveStage(stage) || stage.dataset.url !== key) return;
       stage.append(card, makeLayer(this, stage, card));
       this._fastLiveCard = card;
       renderButtons(this, stage, entry);
@@ -3088,6 +3110,7 @@ customElements.whenDefined("hikvision-plus-card").then(() => {
       fitStage(this);
     } catch (err) {
       console.warn("nvr fast-live: falling back to the card's own live view", err);
+      if (this._deferLiveStage(stage)) return;
       stage.dataset.url = "";
       return renderPlainLive(this, stage);
     }
