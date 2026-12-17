@@ -44,6 +44,87 @@ const downloadMethods = (document) => {
   });
 };
 
+const timelineControls = () => {
+  const text = source("base-card.js");
+  const start = text.indexOf("  _wirePlaybackControls(card)");
+  const end = text.indexOf("\n  /** Does this subtree", start);
+  assert.ok(start >= 0 && end > start);
+  const proto = vm.runInNewContext(`class Card {${text.slice(start, end)}}; Card.prototype`);
+  const elements = new Map();
+  const element = () => ({
+    handlers: {},
+    classList: { add() {}, remove() {} },
+    getBoundingClientRect: () => ({ left: 0, width: 100 }),
+    setPointerCapture() {},
+    addEventListener(type, handler) { this.handlers[type] = handler; },
+    dispatch(type, props = {}) { this.handlers[type]({ preventDefault() {}, ...props }); },
+  });
+  const card = { querySelector(selector) {
+    if (!elements.has(selector)) elements.set(selector, element());
+    return elements.get(selector);
+  } };
+  const host = Object.assign(Object.create(proto), {
+    _view: { from: 0, to: 1 }, _blocks: [], _dayStart: new Date(0),
+    _dayEnd: new Date(86400000),
+    _paintDownloadStatus() {}, _paintTimeline() {},
+    _playFrom(time) { this.played = time; },
+  });
+  host._wirePlaybackControls(card);
+  return { host, timeline: card.querySelector("#timeline") };
+};
+
+test("pinch zoom survives either finger releasing and continues panning from the zoomed view", () => {
+  for (const [released, remaining, position] of [[1, 2, 80], [2, 1, 20]]) {
+    const { host, timeline } = timelineControls();
+    const pointer = (type, pointerId, clientX) => timeline.dispatch(type, { pointerId, clientX });
+    pointer("pointerdown", 1, 30);
+    pointer("pointerdown", 2, 70);
+    pointer("pointermove", 1, 20);
+    pointer("pointermove", 2, 80);
+    const zoomed = { ...host._view };
+    const span = zoomed.to - zoomed.from;
+    assert.ok(span < 1);
+    pointer("pointerup", released, released === 1 ? 20 : 80);
+    pointer("pointermove", remaining, position);
+    assert.equal(host._view.from, zoomed.from);
+    assert.equal(host._view.to, zoomed.to);
+    pointer("pointermove", remaining, position + 1);
+    assert.ok(Math.abs((host._view.to - host._view.from) - span) < 1e-10);
+    assert.ok(Math.abs(host._view.from - (zoomed.from - span / 100)) < 1e-10);
+    pointer("pointerup", remaining, position + 1);
+    timeline.dispatch("click", { clientX: position });
+    assert.equal(host.played, undefined);
+  }
+});
+
+test("cancelled pinch and capture loss preserve zoom and suppress seeking", () => {
+  for (const release of ["pointercancel", "lostpointercapture"]) {
+    const { host, timeline } = timelineControls();
+    timeline.dispatch("pointerdown", { pointerId: 1, clientX: 30 });
+    timeline.dispatch("pointerdown", { pointerId: 2, clientX: 70 });
+    timeline.dispatch("pointermove", { pointerId: 2, clientX: 90 });
+    const zoomed = { ...host._view };
+    timeline.dispatch(release, { pointerId: 2, clientX: 90 });
+    timeline.dispatch("pointermove", { pointerId: 1, clientX: 30 });
+    assert.equal(host._view.from, zoomed.from);
+    assert.equal(host._view.to, zoomed.to);
+    timeline.dispatch("pointerup", { pointerId: 1, clientX: 30 });
+    timeline.dispatch("click", { clientX: 30 });
+    assert.equal(host.played, undefined);
+  }
+});
+
+test("timeline still seeks on a tap and zooms with the wheel", () => {
+  const { host, timeline } = timelineControls();
+  timeline.dispatch("pointerdown", { pointerId: 1, clientX: 50 });
+  timeline.dispatch("pointerup", { pointerId: 1, clientX: 50 });
+  timeline.dispatch("click", { clientX: 50 });
+  assert.equal(host.played.getTime(), 43200000);
+  timeline.dispatch("wheel", { clientX: 50, deltaY: -1 });
+  assert.ok(Math.abs(host._view.from - 0.1) < 1e-10);
+  assert.ok(Math.abs(host._view.to - 0.9) < 1e-10);
+});
+
 test("download acknowledges the request without claiming browser completion", async () => {
   let resolveSigning;
   const anchors = [];

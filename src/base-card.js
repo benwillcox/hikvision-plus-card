@@ -713,6 +713,7 @@ class HikvisionNvrCard extends HTMLElement {
 
     // Drag to pan; two fingers to pinch.
     let drag = null;
+    let pinch = null;
     const points = new Map();
     timeline.addEventListener("pointerdown", (event) => {
       points.set(event.pointerId, event.clientX);
@@ -724,8 +725,14 @@ class HikvisionNvrCard extends HTMLElement {
       } catch {
         /* pan still works without capture, it just stops at the edge */
       }
-      drag = { x: event.clientX, view: { ...this._view } };
-      this._panned = false;
+      if (points.size === 1) {
+        drag = { x: event.clientX, view: { ...this._view } };
+        this._panned = false;
+      } else {
+        const [a, b] = [...points.values()];
+        pinch = Math.abs(a - b) / timeline.getBoundingClientRect().width;
+        this._panned = true;
+      }
       timeline.classList.add("dragging");
     });
     timeline.addEventListener("pointermove", (event) => {
@@ -736,13 +743,13 @@ class HikvisionNvrCard extends HTMLElement {
       if (points.size >= 2) {
         const [a, b] = [...points.values()];
         const separation = Math.abs(a - b) / width;
-        if (this._pinch) {
+        if (pinch) {
           const { from, to } = this._view;
           const centre = (from + to) / 2;
-          const span = ((to - from) * this._pinch) / Math.max(separation, 0.01);
+          const span = ((to - from) * pinch) / Math.max(separation, 0.01);
           clampView(centre - span / 2, span);
         }
-        this._pinch = separation;
+        pinch = separation;
         this._panned = true;
         return;
       }
@@ -754,13 +761,23 @@ class HikvisionNvrCard extends HTMLElement {
       clampView(drag.view.from - moved * span, span);
     });
     const release = (event) => {
+      if (!points.has(event.pointerId)) return;
       points.delete(event.pointerId);
-      if (points.size === 0) timeline.classList.remove("dragging");
-      if (points.size < 2) this._pinch = null;
-      if (points.size === 0) drag = null;
+      if (points.size === 0) {
+        timeline.classList.remove("dragging");
+        drag = null;
+        pinch = null;
+      } else if (points.size === 1) {
+        drag = { x: points.values().next().value, view: { ...this._view } };
+        pinch = null;
+      } else {
+        const [a, b] = [...points.values()];
+        pinch = Math.abs(a - b) / timeline.getBoundingClientRect().width;
+      }
     };
     timeline.addEventListener("pointerup", release);
     timeline.addEventListener("pointercancel", release);
+    timeline.addEventListener("lostpointercapture", release);
 
     card.querySelector("#zoomout").addEventListener("click", () => {
       this._view = { from: 0, to: 1 };
