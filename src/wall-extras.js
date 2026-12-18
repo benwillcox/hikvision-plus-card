@@ -29,9 +29,6 @@
  *   7. The detections bar slides away and back (wide screens): swipe it to
  *      the right, or tap its handle; swipe in from the right edge, or tap the
  *      handle, to bring it back. Remembered per browser.
- *   8. The 24-hour bar under the live wall does the same: swipe it down, or
- *      tap its handle; swipe up from the bottom edge, or tap the handle, to
- *      bring it back. History always keeps it (it is how you scrub).
  *   9. In the detections list, a row from a camera linked to the PTZ
  *      (`ptz.linked`, e.g. the Panoramic lens of a twin-lens camera) gets a
  *      PTZ pill: the row opens that camera, the pill opens the PTZ's own
@@ -224,42 +221,6 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
         .flx-side-tab { display: none; }
         :host([wall][side-off]) .fl-side { display: block; }
       }
-      /* 8. The 24-hour bar slides away (wide screens, live only). */
-      @media (min-width: 900px) and (min-height: 501px) {
-        :host([wall]) .fl-livetl {
-          touch-action: pan-x; overflow: hidden; max-height: 120px;
-          transition: max-height .28s cubic-bezier(.2, .8, .2, 1), opacity .2s, margin .28s;
-        }
-        :host([wall][tl-off]) .fl-livetl { max-height: 0; opacity: 0; margin-top: 0; margin-bottom: 0; visibility: hidden; transition: max-height .28s cubic-bezier(.2, .8, .2, 1), opacity .2s, margin .28s, visibility 0s .28s; }
-        :host([wall]) { --flx-side-w: 250px; }
-        :host([wall][side-off]) { --flx-side-w: 0px; }
-        /* A pull tab on the bar's top edge, in the middle (above 12:00): half
-           on the bar, half in the gap above it, clear of the hour labels.
-           With the bar away it becomes a tab on the bottom edge, same place. */
-        .flx-tl-tab {
-          position: absolute; z-index: 6; left: calc((100% - var(--flx-side-w, 250px)) / 2);
-          bottom: calc(var(--flx-tl-h, 78px) - 3px); transform: translateX(-50%);
-          width: 48px; height: 14px; padding: 0; border: 0; border-radius: 8px; cursor: pointer;
-          display: grid; place-items: center; color: var(--fl-muted);
-          background: var(--fl-raised); box-shadow: inset 0 0 0 1px var(--fl-line);
-          transition: bottom .28s cubic-bezier(.2, .8, .2, 1), left .28s cubic-bezier(.2, .8, .2, 1),
-            width .28s, border-radius .28s, background .2s;
-          touch-action: none;
-        }
-        :host([wall][tl-off]) .flx-tl-tab {
-          bottom: 0; width: 64px; height: 16px; border-radius: 10px 10px 0 0;
-          box-shadow: inset 0 0 0 1px var(--fl-line);
-        }
-        .flx-tl-tab:hover { background: var(--fl-raised-2); color: var(--fl-accent); }
-        .flx-tl-tab::before { content: ""; position: absolute; inset: -12px -10px -6px -10px; }
-        .flx-tl-tab svg { width: 14px; height: 14px; fill: currentColor; transform: rotate(90deg); transition: transform .28s; }
-        :host([wall][tl-off]) .flx-tl-tab svg { transform: rotate(-90deg); }
-        :host([wall]:not([tl-live])) .flx-tl-tab { display: none; }
-        @media (prefers-reduced-motion: reduce) {
-          :host([wall]) .fl-livetl, .flx-tl-tab, .flx-tl-tab svg { transition: none; }
-        }
-      }
-      @media (max-width: 899px), (max-height: 500px) { .flx-tl-tab { display: none; } }
       /* 10. ?blur: camera pictures and photos blurred, the wall stays sharp. */
       :host([flx-blur]) advanced-camera-card,
       :host([flx-blur]) video,
@@ -571,7 +532,7 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
     };
     // ---- 7. detections bar: swipe / handle --------------------------------------------
     const SIDE_KEY = "ultimate-nvr-side";
-    const DRAGGABLE = ".timeline, .fl-tl, .fl-deck, .fl-ptz, .fl-presets, .fast-buttons, .flx-side-tab, .flx-tl-tab";
+    const DRAGGABLE = ".timeline, .fl-tl, .fl-deck, .fl-ptz, .fl-presets, .fast-buttons, .flx-side-tab";
     const edgeOk = (host, event) => {
       const root = host.shadowRoot;
       if (root && root.querySelector(".stage.fl-full")) return false;
@@ -691,93 +652,6 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
             if (wideScreen() && direction === "left" && host._sideOff) setSide(host, true);
           },
           (event) => host._sideOff && card.getBoundingClientRect().right - event.clientX < 40 && edgeOk(host, event)
-        );
-      }
-    };
-
-    // ---- 8. 24-hour bar: swipe / handle ------------------------------------------------
-    const TL_KEY = "ultimate-nvr-timeline";
-    const setTimelineBar = (host, open, remember = true) => {
-      host._tlOff = !open;
-      host.toggleAttribute("tl-off", !open);
-      if (remember) {
-        try {
-          window.localStorage.setItem(TL_KEY, open ? "open" : "closed");
-        } catch (_) {
-          /* not remembered in a private window */
-        }
-      }
-      const tab = host.shadowRoot && host.shadowRoot.querySelector(".flx-tl-tab");
-      if (tab) tab.setAttribute("aria-label", open ? "Hide the 24-hour bar" : "Show the 24-hour bar");
-      haptic("light");
-      clearTimeout(host._flxTlFit);
-      host._flxTlFit = setTimeout(() => {
-        fillScreen(host);
-        measureTimelineBar(host, host.shadowRoot && host.shadowRoot.querySelector(".fl-main > .fl-livetl"));
-      }, 320);
-    };
-    const measureTimelineBar = (host, bar) => {
-      const height = bar && (host._tlOff ? bar.scrollHeight : bar.offsetHeight);
-      if (height) host.style.setProperty("--flx-tl-h", `${height + 2}px`);
-    };
-    const ensureTimelineBar = (host) => {
-      const root = host.shadowRoot;
-      const card = root && root.querySelector("ha-card");
-      if (!card) return;
-      if (!host._flxTlInit) {
-        host._flxTlInit = true;
-        let saved = null;
-        try {
-          saved = window.localStorage.getItem(TL_KEY);
-        } catch (_) {
-          /* private window */
-        }
-        if (saved === "closed") host._tlOff = true;
-      }
-      host.toggleAttribute("tl-off", !!host._tlOff && wideScreen());
-      const bar = root.querySelector(".fl-main > .fl-livetl");
-      // The handle only shows while there is a live 24-hour bar to hide.
-      host.toggleAttribute("tl-live", !!bar);
-      if (!bar) return;
-      measureTimelineBar(host, bar);
-      if (!card.querySelector(":scope > .flx-tl-tab")) {
-        const tab = document.createElement("button");
-        tab.type = "button";
-        tab.className = "flx-tl-tab";
-        tab.setAttribute("aria-label", host._tlOff ? "Show the 24-hour bar" : "Hide the 24-hour bar");
-        tab.innerHTML = '<svg viewBox="0 0 24 24"><path d="M8.6 16.6 13.2 12 8.6 7.4 10 6l6 6-6 6z"/></svg>';
-        tab.addEventListener("click", (event) => {
-          event.stopPropagation();
-          if (Date.now() - (tab._flxSwipedAt || 0) < 400) return;
-          setTimelineBar(host, !!host._tlOff);
-        });
-        swipe(
-          tab,
-          (direction) => {
-            if (direction === "up" || direction === "down") setTimelineBar(host, direction === "up");
-          },
-          undefined,
-          true
-        );
-        card.appendChild(tab);
-      }
-      if (!bar._flxSwipe) {
-        bar._flxSwipe = true;
-        // Swipe the bar down to tuck it away. A swipe is not a tap on the
-        // timeline: swallow the click that follows it.
-        swipe(bar, (direction) => {
-          if (wideScreen() && direction === "down" && !host._tlOff) setTimelineBar(host, false);
-        });
-      }
-      if (!card._flxTlEdgeSwipe) {
-        card._flxTlEdgeSwipe = true;
-        // With the bar away: swipe up from the bottom edge to bring it back.
-        swipe(
-          card,
-          (direction) => {
-            if (wideScreen() && direction === "up" && host._tlOff && host.hasAttribute("tl-live")) setTimelineBar(host, true);
-          },
-          (event) => host._tlOff && card.getBoundingClientRect().bottom - event.clientY < 40 && edgeOk(host, event)
         );
       }
     };
@@ -1033,7 +907,6 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
         }
         orderCells(host, layout);
         host.toggleAttribute("side-off", !!host._sideOff && wideScreen());
-        host.toggleAttribute("tl-off", !!host._tlOff && wideScreen());
         if (stage && stage.classList.contains("fl-full")) return; // leave the wall underneath alone
         const tiles = main
           ? [...main.querySelectorAll(".tile")].filter((el) => getComputedStyle(el).display !== "none").length
@@ -1782,7 +1655,6 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
       watchNarrow(host);
       watchFill(host);
       ensureSideBar(host);
-      ensureTimelineBar(host);
       watchSide(host);
       host.toggleAttribute("flx-blur", new URLSearchParams(window.location.search).has("blur"));
       applyLayout(host);

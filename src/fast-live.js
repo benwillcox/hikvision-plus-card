@@ -364,6 +364,13 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
     :host([wall]) .fl-deck { padding: 6px 6px 2px; }
     :host([wall]) .fast-filter { padding: 6px 0 0; }
     .fl-livetl .timeline { cursor: pointer; }
+    .fl-livetl .timeline.dragging { cursor: grabbing; }
+    .fl-live-reset {
+      position: absolute; top: 6px; right: 8px; z-index: 4; border: 0; border-radius: 999px;
+      padding: 4px 10px; background: var(--fl-raised); color: var(--fl-text);
+      font: inherit; font-size: 11px; cursor: pointer;
+    }
+    .fl-live-reset[hidden] { display: none; }
     .fl-now.fl-now-live { background: var(--fl-live); color: #fff; }
     .fl-headinfo { color: var(--fl-muted); font-size: 13px; white-space: nowrap; }
     .fl-sum {
@@ -2954,20 +2961,25 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
 
   // The Live timeline: today for the camera in the big picture, a red Live
   // marker at now. Tapping an earlier moment opens it in History.
+  const liveDay = () => {
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    const end = new Date(start);
+    end.setHours(23, 59, 59, 0);
+    return { start: start.getTime(), end: end.getTime() };
+  };
   const paintLiveRuler = (host) => {
     try {
       const ruler = host.shadowRoot.querySelector("#livetl");
       if (!ruler) return;
-      const start = new Date();
-      start.setHours(0, 0, 0, 0);
-      const end = new Date(start);
-      end.setHours(23, 59, 59, 0);
+      const { start, end } = liveDay();
+      const view = host._liveView || { from: 0, to: 1 };
       const mine = host._liveBlocks && host._liveBlocks.ch === host._selected;
       ruler.innerHTML = rulerHtml({
         host,
-        dayStart: start.getTime(),
-        dayEnd: end.getTime(),
-        view: { from: 0, to: 1 },
+        dayStart: start,
+        dayEnd: end,
+        view,
         blocks: mine ? host._liveBlocks.blocks : [],
         detections: [host._selected, ...(Number(((host._config || {}).ptz || {}).channel) === Number(host._selected) ? host._config.ptz.linked || [] : [])]
           .flatMap((c) => ((host._detLists || {})[c] || []).map((d) => ({ ...d, ch: Number(c) }))), // a PTZ shows its linked cameras' people too
@@ -2976,9 +2988,29 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
         label: "Live",
         live: true,
       });
+      const reset = host.shadowRoot.querySelector(".fl-live-reset");
+      if (reset) reset.hidden = view.to - view.from >= 0.999;
     } catch (_) {
       /* cosmetic */
     }
+  };
+  const wireLiveRuler = (host, wrap) => {
+    wrap.innerHTML = '<div class="timeline" id="livetl"></div>' +
+      '<button type="button" class="fl-live-reset" hidden>Whole day</button>';
+    const controls = host._wireTimeline(wrap.querySelector("#livetl"), {
+      getView: () => host._liveView || { from: 0, to: 1 },
+      setView: (view) => { host._liveView = view; },
+      paint: () => paintLiveRuler(host),
+      onSeek: (fraction) => {
+        const { start, end } = liveDay();
+        const time = start + fraction * (end - start);
+        const entry = entryFor(host, host._selected);
+        if (time < Date.now() - 15000 && entry && !entry.thumb) {
+          goHistory(host, host._selected, time);
+        }
+      },
+    });
+    wrap.querySelector(".fl-live-reset").addEventListener("click", controls.reset);
   };
   const refreshLiveRuler = async (host) => {
     if (!isWall(host) || host._mode !== "live" || !host._device) return;
@@ -3136,16 +3168,7 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
     if (host._mode === "live") {
       const wrap = document.createElement("div");
       wrap.className = "fl-tl fl-livetl";
-      wrap.innerHTML = '<div class="timeline" id="livetl"></div>';
-      wrap.firstChild.addEventListener("click", (event) => {
-        const box = wrap.firstChild.getBoundingClientRect();
-        const start = new Date();
-        start.setHours(0, 0, 0, 0);
-        const time = start.getTime() + clamp((event.clientX - box.left) / box.width, 0, 1) * 86399000;
-        if (time < Date.now() - 15000 && entryFor(host, host._selected) && !entryFor(host, host._selected).thumb) {
-          goHistory(host, host._selected, time);
-        }
-      });
+      wireLiveRuler(host, wrap);
       main.appendChild(wrap);
     }
 

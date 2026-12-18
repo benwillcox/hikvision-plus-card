@@ -159,7 +159,7 @@ const downloadMethods = (document) => {
 
 const timelineControls = () => {
   const text = source("base-card.js");
-  const start = text.indexOf("  _wirePlaybackControls(card)");
+  const start = text.indexOf("  _wireTimeline(timeline,");
   const end = text.indexOf("\n  /** Does this subtree", start);
   assert.ok(start >= 0 && end > start);
   const proto = vm.runInNewContext(`class Card {${text.slice(start, end)}}; Card.prototype`);
@@ -236,6 +236,77 @@ test("timeline still seeks on a tap and zooms with the wheel", () => {
   timeline.dispatch("wheel", { clientX: 50, deltaY: -1 });
   assert.ok(Math.abs(host._view.from - 0.1) < 1e-10);
   assert.ok(Math.abs(host._view.to - 0.9) < 1e-10);
+});
+
+test("live timeline zooms, survives repaint and pinch release, and seeks within the zoomed view", () => {
+  const base = source("base-card.js");
+  const gestureStart = base.indexOf("  _wireTimeline(timeline,");
+  const gestureEnd = base.indexOf("\n  _wirePlaybackControls(card)", gestureStart);
+  assert.ok(gestureStart >= 0 && gestureEnd > gestureStart);
+  const proto = vm.runInNewContext(`class Card {${base.slice(gestureStart, gestureEnd)}}; Card.prototype`);
+  const element = () => ({
+    handlers: {}, classList: { add() {}, remove() {} },
+    getBoundingClientRect: () => ({ left: 0, width: 100 }),
+    setPointerCapture() {},
+    addEventListener(type, handler) { this.handlers[type] = handler; },
+    dispatch(type, props = {}) { this.handlers[type]({ preventDefault() {}, ...props }); },
+  });
+  const ruler = element();
+  const reset = element();
+  const wrap = { querySelector: (selector) => selector === "#livetl" ? ruler : reset };
+  const host = Object.assign(Object.create(proto), {
+    _selected: 1, _config: {}, _detLists: { 1: [{ kind: "person", time: 1 }] },
+    shadowRoot: { querySelector: (selector) => selector === "#livetl" ? ruler : reset },
+  });
+  const text = source("fast-live.js");
+  const start = text.indexOf("  const liveDay =");
+  const end = text.indexOf("  const refreshLiveRuler", start);
+  assert.ok(start >= 0 && end > start);
+  const now = new Date(2026, 0, 1, 18).getTime();
+  class FixedDate extends Date {
+    constructor(...args) { super(...(args.length ? args : [now])); }
+    static now() { return now; }
+  }
+  let drawn, opened;
+  const { wireLiveRuler, paintLiveRuler, liveDay } = vm.runInNewContext(
+    `${text.slice(start, end)}; ({ wireLiveRuler, paintLiveRuler, liveDay })`,
+    {
+      Date: FixedDate,
+      rulerHtml: (settings) => { drawn = settings; return "ruler"; },
+      entryFor: () => ({}), goHistory: (...args) => { opened = args; },
+    }
+  );
+  wireLiveRuler(host, wrap);
+  paintLiveRuler(host);
+  assert.equal(drawn.view.from, 0);
+  assert.equal(drawn.detections.length, 1);
+  ruler.dispatch("wheel", { clientX: 25, deltaY: -1 });
+  assert.ok(Math.abs(host._liveView.from - 0.05) < 1e-10);
+  assert.ok(Math.abs(host._liveView.to - 0.85) < 1e-10);
+  assert.equal(reset.hidden, false);
+  paintLiveRuler(host);
+  assert.equal(drawn.view, host._liveView);
+  ruler.dispatch("pointerdown", { pointerId: 1, clientX: 30 });
+  ruler.dispatch("pointerdown", { pointerId: 2, clientX: 70 });
+  ruler.dispatch("pointermove", { pointerId: 2, clientX: 90 });
+  const zoomed = { ...host._liveView };
+  ruler.dispatch("pointerup", { pointerId: 2, clientX: 90 });
+  ruler.dispatch("pointermove", { pointerId: 1, clientX: 30 });
+  assert.equal(host._liveView.from, zoomed.from);
+  assert.equal(host._liveView.to, zoomed.to);
+  ruler.dispatch("pointerup", { pointerId: 1, clientX: 30 });
+  ruler.dispatch("click", { clientX: 30 });
+  assert.equal(opened, undefined);
+  ruler.dispatch("pointerdown", { pointerId: 3, clientX: 25 });
+  ruler.dispatch("pointerup", { pointerId: 3, clientX: 25 });
+  ruler.dispatch("click", { clientX: 25 });
+  const { start: dayStart, end: dayEnd } = liveDay();
+  assert.equal(opened[1], 1);
+  assert.equal(opened[2], dayStart + (zoomed.from + 0.25 * (zoomed.to - zoomed.from)) * (dayEnd - dayStart));
+  reset.dispatch("click");
+  assert.equal(host._liveView.from, 0);
+  assert.equal(host._liveView.to, 1);
+  assert.equal(reset.hidden, true);
 });
 
 test("download acknowledges the request without claiming browser completion", async () => {
@@ -698,6 +769,9 @@ test("timeline renders groups at the first detection time", () => {
   assert.notEqual(people[0][1], people[1][1]);
   assert.equal((html.match(/class="fl-pin vehicle"/g) || []).length, 1);
   assert.equal((ruler({ ...settings, filter: "vehicle" }).match(/class="fl-pin /g) || []).length, 1);
+  const zoomed = ruler({ ...settings, view: { from: 9 / 24, to: 11 / 24 } });
+  assert.match(zoomed, /class="fl-pin person icon" style="left:50\.000000%"/);
+  assert.match(zoomed, /class="fl-pin vehicle icon"/);
 });
 
 test("detection list groups events without dropping groups without images", () => {

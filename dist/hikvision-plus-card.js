@@ -1446,46 +1446,28 @@ class HikvisionNvrCard extends HTMLElement {
     `;
   }
 
-  _wirePlaybackControls(card) {
-    this._paintDownloadStatus();
-    const dismissDownload = card.querySelector("#download-dismiss");
-    if (dismissDownload) dismissDownload.addEventListener("click", () => {
-      this._downloadStatus = null;
-      this._paintDownloadStatus();
-    });
-    card.querySelector("#date").addEventListener("change", (event) => {
-      this._date = event.target.value;
-      this._cursor = null;
-      this._playbackUrl = null;
-      this._loadTimeline();
-    });
-
-    const timeline = card.querySelector("#timeline");
+  _wireTimeline(timeline, { getView, setView, paint, onSeek }) {
     const MIN_SPAN = 2 / (24 * 60); // two minutes, as a fraction of a day
+    let panned = false;
 
     /** Where along the whole day a pointer is, 0..1. */
     const pointerFraction = (event) => {
       const rect = timeline.getBoundingClientRect();
       const ratio = Math.min(Math.max((event.clientX - rect.left) / rect.width, 0), 1);
-      const { from, to } = this._view;
+      const { from, to } = getView();
       return from + ratio * (to - from);
     };
 
     const clampView = (from, span) => {
       const width = Math.min(Math.max(span, MIN_SPAN), 1);
       const start = Math.min(Math.max(from, 0), 1 - width);
-      this._view = { from: start, to: start + width };
-      this._paintTimeline();
+      setView({ from: start, to: start + width });
+      paint();
     };
 
     timeline.addEventListener("click", (event) => {
-      if (this._panned) return; // the click that ends a drag is not a seek
-      this._playFrom(
-        new Date(
-          this._dayStart.getTime() +
-            pointerFraction(event) * (this._dayEnd - this._dayStart)
-        )
-      );
+      if (panned) return; // the click that ends a drag is not a seek
+      onSeek(pointerFraction(event));
     });
 
     // Wheel zooms about the pointer, so the moment under the cursor stays put.
@@ -1494,7 +1476,7 @@ class HikvisionNvrCard extends HTMLElement {
       (event) => {
         event.preventDefault();
         const anchor = pointerFraction(event);
-        const { from, to } = this._view;
+        const { from, to } = getView();
         const span = (to - from) * (event.deltaY > 0 ? 1.25 : 0.8);
         clampView(anchor - (anchor - from) * (span / (to - from)), span);
       },
@@ -1516,12 +1498,12 @@ class HikvisionNvrCard extends HTMLElement {
         /* pan still works without capture, it just stops at the edge */
       }
       if (points.size === 1) {
-        drag = { x: event.clientX, view: { ...this._view } };
-        this._panned = false;
+        drag = { x: event.clientX, view: { ...getView() } };
+        panned = false;
       } else {
         const [a, b] = [...points.values()];
         pinch = Math.abs(a - b) / timeline.getBoundingClientRect().width;
-        this._panned = true;
+        panned = true;
       }
       timeline.classList.add("dragging");
     });
@@ -1534,19 +1516,19 @@ class HikvisionNvrCard extends HTMLElement {
         const [a, b] = [...points.values()];
         const separation = Math.abs(a - b) / width;
         if (pinch) {
-          const { from, to } = this._view;
+          const { from, to } = getView();
           const centre = (from + to) / 2;
           const span = ((to - from) * pinch) / Math.max(separation, 0.01);
           clampView(centre - span / 2, span);
         }
         pinch = separation;
-        this._panned = true;
+        panned = true;
         return;
       }
 
       if (!drag) return;
       const moved = (event.clientX - drag.x) / width;
-      if (Math.abs(moved) > 0.005) this._panned = true;
+      if (Math.abs(moved) > 0.005) panned = true;
       const span = drag.view.to - drag.view.from;
       clampView(drag.view.from - moved * span, span);
     });
@@ -1558,7 +1540,7 @@ class HikvisionNvrCard extends HTMLElement {
         drag = null;
         pinch = null;
       } else if (points.size === 1) {
-        drag = { x: points.values().next().value, view: { ...this._view } };
+        drag = { x: points.values().next().value, view: { ...getView() } };
         pinch = null;
       } else {
         const [a, b] = [...points.values()];
@@ -1569,18 +1551,12 @@ class HikvisionNvrCard extends HTMLElement {
     timeline.addEventListener("pointercancel", release);
     timeline.addEventListener("lostpointercapture", release);
 
-    card.querySelector("#zoomout").addEventListener("click", () => {
-      this._view = { from: 0, to: 1 };
-      this._paintTimeline();
-    });
-
     // Step by half a screen, so there is always overlap with what you just saw.
     const nudge = (direction) => {
-      const span = this._view.to - this._view.from;
-      clampView(this._view.from + direction * span * 0.5, span);
+      const { from, to } = getView();
+      const span = to - from;
+      clampView(from + direction * span * 0.5, span);
     };
-    card.querySelector("#panleft").addEventListener("click", () => nudge(-1));
-    card.querySelector("#panright").addEventListener("click", () => nudge(1));
 
     // Arrow keys once the timeline has focus.
     timeline.tabIndex = 0;
@@ -1590,6 +1566,36 @@ class HikvisionNvrCard extends HTMLElement {
       else return;
       event.preventDefault();
     });
+
+    return { nudge, reset: () => clampView(0, 1) };
+  }
+
+  _wirePlaybackControls(card) {
+    this._paintDownloadStatus();
+    const dismissDownload = card.querySelector("#download-dismiss");
+    if (dismissDownload) dismissDownload.addEventListener("click", () => {
+      this._downloadStatus = null;
+      this._paintDownloadStatus();
+    });
+    card.querySelector("#date").addEventListener("change", (event) => {
+      this._date = event.target.value;
+      this._cursor = null;
+      this._playbackUrl = null;
+      this._loadTimeline();
+    });
+
+    const timeline = card.querySelector("#timeline");
+    const controls = this._wireTimeline(timeline, {
+      getView: () => this._view,
+      setView: (view) => { this._view = view; },
+      paint: () => this._paintTimeline(),
+      onSeek: (fraction) => this._playFrom(new Date(
+        this._dayStart.getTime() + fraction * (this._dayEnd - this._dayStart)
+      )),
+    });
+    card.querySelector("#zoomout").addEventListener("click", controls.reset);
+    card.querySelector("#panleft").addEventListener("click", () => controls.nudge(-1));
+    card.querySelector("#panright").addEventListener("click", () => controls.nudge(1));
 
     const step = (direction) => {
       if (!this._blocks.length) return;
@@ -2337,6 +2343,13 @@ customElements.whenDefined("hikvision-plus-card").then(() => {
     :host([wall]) .fl-deck { padding: 6px 6px 2px; }
     :host([wall]) .fast-filter { padding: 6px 0 0; }
     .fl-livetl .timeline { cursor: pointer; }
+    .fl-livetl .timeline.dragging { cursor: grabbing; }
+    .fl-live-reset {
+      position: absolute; top: 6px; right: 8px; z-index: 4; border: 0; border-radius: 999px;
+      padding: 4px 10px; background: var(--fl-raised); color: var(--fl-text);
+      font: inherit; font-size: 11px; cursor: pointer;
+    }
+    .fl-live-reset[hidden] { display: none; }
     .fl-now.fl-now-live { background: var(--fl-live); color: #fff; }
     .fl-headinfo { color: var(--fl-muted); font-size: 13px; white-space: nowrap; }
     .fl-sum {
@@ -4927,20 +4940,25 @@ customElements.whenDefined("hikvision-plus-card").then(() => {
 
   // The Live timeline: today for the camera in the big picture, a red Live
   // marker at now. Tapping an earlier moment opens it in History.
+  const liveDay = () => {
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    const end = new Date(start);
+    end.setHours(23, 59, 59, 0);
+    return { start: start.getTime(), end: end.getTime() };
+  };
   const paintLiveRuler = (host) => {
     try {
       const ruler = host.shadowRoot.querySelector("#livetl");
       if (!ruler) return;
-      const start = new Date();
-      start.setHours(0, 0, 0, 0);
-      const end = new Date(start);
-      end.setHours(23, 59, 59, 0);
+      const { start, end } = liveDay();
+      const view = host._liveView || { from: 0, to: 1 };
       const mine = host._liveBlocks && host._liveBlocks.ch === host._selected;
       ruler.innerHTML = rulerHtml({
         host,
-        dayStart: start.getTime(),
-        dayEnd: end.getTime(),
-        view: { from: 0, to: 1 },
+        dayStart: start,
+        dayEnd: end,
+        view,
         blocks: mine ? host._liveBlocks.blocks : [],
         detections: [host._selected, ...(Number(((host._config || {}).ptz || {}).channel) === Number(host._selected) ? host._config.ptz.linked || [] : [])]
           .flatMap((c) => ((host._detLists || {})[c] || []).map((d) => ({ ...d, ch: Number(c) }))), // a PTZ shows its linked cameras' people too
@@ -4949,9 +4967,29 @@ customElements.whenDefined("hikvision-plus-card").then(() => {
         label: "Live",
         live: true,
       });
+      const reset = host.shadowRoot.querySelector(".fl-live-reset");
+      if (reset) reset.hidden = view.to - view.from >= 0.999;
     } catch (_) {
       /* cosmetic */
     }
+  };
+  const wireLiveRuler = (host, wrap) => {
+    wrap.innerHTML = '<div class="timeline" id="livetl"></div>' +
+      '<button type="button" class="fl-live-reset" hidden>Whole day</button>';
+    const controls = host._wireTimeline(wrap.querySelector("#livetl"), {
+      getView: () => host._liveView || { from: 0, to: 1 },
+      setView: (view) => { host._liveView = view; },
+      paint: () => paintLiveRuler(host),
+      onSeek: (fraction) => {
+        const { start, end } = liveDay();
+        const time = start + fraction * (end - start);
+        const entry = entryFor(host, host._selected);
+        if (time < Date.now() - 15000 && entry && !entry.thumb) {
+          goHistory(host, host._selected, time);
+        }
+      },
+    });
+    wrap.querySelector(".fl-live-reset").addEventListener("click", controls.reset);
   };
   const refreshLiveRuler = async (host) => {
     if (!isWall(host) || host._mode !== "live" || !host._device) return;
@@ -5109,16 +5147,7 @@ customElements.whenDefined("hikvision-plus-card").then(() => {
     if (host._mode === "live") {
       const wrap = document.createElement("div");
       wrap.className = "fl-tl fl-livetl";
-      wrap.innerHTML = '<div class="timeline" id="livetl"></div>';
-      wrap.firstChild.addEventListener("click", (event) => {
-        const box = wrap.firstChild.getBoundingClientRect();
-        const start = new Date();
-        start.setHours(0, 0, 0, 0);
-        const time = start.getTime() + clamp((event.clientX - box.left) / box.width, 0, 1) * 86399000;
-        if (time < Date.now() - 15000 && entryFor(host, host._selected) && !entryFor(host, host._selected).thumb) {
-          goHistory(host, host._selected, time);
-        }
-      });
+      wireLiveRuler(host, wrap);
       main.appendChild(wrap);
     }
 
@@ -5222,9 +5251,6 @@ const customElements = (() => {
  *   7. The detections bar slides away and back (wide screens): swipe it to
  *      the right, or tap its handle; swipe in from the right edge, or tap the
  *      handle, to bring it back. Remembered per browser.
- *   8. The 24-hour bar under the live wall does the same: swipe it down, or
- *      tap its handle; swipe up from the bottom edge, or tap the handle, to
- *      bring it back. History always keeps it (it is how you scrub).
  *   9. In the detections list, a row from a camera linked to the PTZ
  *      (`ptz.linked`, e.g. the Panoramic lens of a twin-lens camera) gets a
  *      PTZ pill: the row opens that camera, the pill opens the PTZ's own
@@ -5417,42 +5443,6 @@ customElements.whenDefined("hikvision-plus-card").then(() => {
         .flx-side-tab { display: none; }
         :host([wall][side-off]) .fl-side { display: block; }
       }
-      /* 8. The 24-hour bar slides away (wide screens, live only). */
-      @media (min-width: 900px) and (min-height: 501px) {
-        :host([wall]) .fl-livetl {
-          touch-action: pan-x; overflow: hidden; max-height: 120px;
-          transition: max-height .28s cubic-bezier(.2, .8, .2, 1), opacity .2s, margin .28s;
-        }
-        :host([wall][tl-off]) .fl-livetl { max-height: 0; opacity: 0; margin-top: 0; margin-bottom: 0; visibility: hidden; transition: max-height .28s cubic-bezier(.2, .8, .2, 1), opacity .2s, margin .28s, visibility 0s .28s; }
-        :host([wall]) { --flx-side-w: 250px; }
-        :host([wall][side-off]) { --flx-side-w: 0px; }
-        /* A pull tab on the bar's top edge, in the middle (above 12:00): half
-           on the bar, half in the gap above it, clear of the hour labels.
-           With the bar away it becomes a tab on the bottom edge, same place. */
-        .flx-tl-tab {
-          position: absolute; z-index: 6; left: calc((100% - var(--flx-side-w, 250px)) / 2);
-          bottom: calc(var(--flx-tl-h, 78px) - 3px); transform: translateX(-50%);
-          width: 48px; height: 14px; padding: 0; border: 0; border-radius: 8px; cursor: pointer;
-          display: grid; place-items: center; color: var(--fl-muted);
-          background: var(--fl-raised); box-shadow: inset 0 0 0 1px var(--fl-line);
-          transition: bottom .28s cubic-bezier(.2, .8, .2, 1), left .28s cubic-bezier(.2, .8, .2, 1),
-            width .28s, border-radius .28s, background .2s;
-          touch-action: none;
-        }
-        :host([wall][tl-off]) .flx-tl-tab {
-          bottom: 0; width: 64px; height: 16px; border-radius: 10px 10px 0 0;
-          box-shadow: inset 0 0 0 1px var(--fl-line);
-        }
-        .flx-tl-tab:hover { background: var(--fl-raised-2); color: var(--fl-accent); }
-        .flx-tl-tab::before { content: ""; position: absolute; inset: -12px -10px -6px -10px; }
-        .flx-tl-tab svg { width: 14px; height: 14px; fill: currentColor; transform: rotate(90deg); transition: transform .28s; }
-        :host([wall][tl-off]) .flx-tl-tab svg { transform: rotate(-90deg); }
-        :host([wall]:not([tl-live])) .flx-tl-tab { display: none; }
-        @media (prefers-reduced-motion: reduce) {
-          :host([wall]) .fl-livetl, .flx-tl-tab, .flx-tl-tab svg { transition: none; }
-        }
-      }
-      @media (max-width: 899px), (max-height: 500px) { .flx-tl-tab { display: none; } }
       /* 10. ?blur: camera pictures and photos blurred, the wall stays sharp. */
       :host([flx-blur]) advanced-camera-card,
       :host([flx-blur]) video,
@@ -5764,7 +5754,7 @@ customElements.whenDefined("hikvision-plus-card").then(() => {
     };
     // ---- 7. detections bar: swipe / handle --------------------------------------------
     const SIDE_KEY = "ultimate-nvr-side";
-    const DRAGGABLE = ".timeline, .fl-tl, .fl-deck, .fl-ptz, .fl-presets, .fast-buttons, .flx-side-tab, .flx-tl-tab";
+    const DRAGGABLE = ".timeline, .fl-tl, .fl-deck, .fl-ptz, .fl-presets, .fast-buttons, .flx-side-tab";
     const edgeOk = (host, event) => {
       const root = host.shadowRoot;
       if (root && root.querySelector(".stage.fl-full")) return false;
@@ -5884,93 +5874,6 @@ customElements.whenDefined("hikvision-plus-card").then(() => {
             if (wideScreen() && direction === "left" && host._sideOff) setSide(host, true);
           },
           (event) => host._sideOff && card.getBoundingClientRect().right - event.clientX < 40 && edgeOk(host, event)
-        );
-      }
-    };
-
-    // ---- 8. 24-hour bar: swipe / handle ------------------------------------------------
-    const TL_KEY = "ultimate-nvr-timeline";
-    const setTimelineBar = (host, open, remember = true) => {
-      host._tlOff = !open;
-      host.toggleAttribute("tl-off", !open);
-      if (remember) {
-        try {
-          window.localStorage.setItem(TL_KEY, open ? "open" : "closed");
-        } catch (_) {
-          /* not remembered in a private window */
-        }
-      }
-      const tab = host.shadowRoot && host.shadowRoot.querySelector(".flx-tl-tab");
-      if (tab) tab.setAttribute("aria-label", open ? "Hide the 24-hour bar" : "Show the 24-hour bar");
-      haptic("light");
-      clearTimeout(host._flxTlFit);
-      host._flxTlFit = setTimeout(() => {
-        fillScreen(host);
-        measureTimelineBar(host, host.shadowRoot && host.shadowRoot.querySelector(".fl-main > .fl-livetl"));
-      }, 320);
-    };
-    const measureTimelineBar = (host, bar) => {
-      const height = bar && (host._tlOff ? bar.scrollHeight : bar.offsetHeight);
-      if (height) host.style.setProperty("--flx-tl-h", `${height + 2}px`);
-    };
-    const ensureTimelineBar = (host) => {
-      const root = host.shadowRoot;
-      const card = root && root.querySelector("ha-card");
-      if (!card) return;
-      if (!host._flxTlInit) {
-        host._flxTlInit = true;
-        let saved = null;
-        try {
-          saved = window.localStorage.getItem(TL_KEY);
-        } catch (_) {
-          /* private window */
-        }
-        if (saved === "closed") host._tlOff = true;
-      }
-      host.toggleAttribute("tl-off", !!host._tlOff && wideScreen());
-      const bar = root.querySelector(".fl-main > .fl-livetl");
-      // The handle only shows while there is a live 24-hour bar to hide.
-      host.toggleAttribute("tl-live", !!bar);
-      if (!bar) return;
-      measureTimelineBar(host, bar);
-      if (!card.querySelector(":scope > .flx-tl-tab")) {
-        const tab = document.createElement("button");
-        tab.type = "button";
-        tab.className = "flx-tl-tab";
-        tab.setAttribute("aria-label", host._tlOff ? "Show the 24-hour bar" : "Hide the 24-hour bar");
-        tab.innerHTML = '<svg viewBox="0 0 24 24"><path d="M8.6 16.6 13.2 12 8.6 7.4 10 6l6 6-6 6z"/></svg>';
-        tab.addEventListener("click", (event) => {
-          event.stopPropagation();
-          if (Date.now() - (tab._flxSwipedAt || 0) < 400) return;
-          setTimelineBar(host, !!host._tlOff);
-        });
-        swipe(
-          tab,
-          (direction) => {
-            if (direction === "up" || direction === "down") setTimelineBar(host, direction === "up");
-          },
-          undefined,
-          true
-        );
-        card.appendChild(tab);
-      }
-      if (!bar._flxSwipe) {
-        bar._flxSwipe = true;
-        // Swipe the bar down to tuck it away. A swipe is not a tap on the
-        // timeline: swallow the click that follows it.
-        swipe(bar, (direction) => {
-          if (wideScreen() && direction === "down" && !host._tlOff) setTimelineBar(host, false);
-        });
-      }
-      if (!card._flxTlEdgeSwipe) {
-        card._flxTlEdgeSwipe = true;
-        // With the bar away: swipe up from the bottom edge to bring it back.
-        swipe(
-          card,
-          (direction) => {
-            if (wideScreen() && direction === "up" && host._tlOff && host.hasAttribute("tl-live")) setTimelineBar(host, true);
-          },
-          (event) => host._tlOff && card.getBoundingClientRect().bottom - event.clientY < 40 && edgeOk(host, event)
         );
       }
     };
@@ -6226,7 +6129,6 @@ customElements.whenDefined("hikvision-plus-card").then(() => {
         }
         orderCells(host, layout);
         host.toggleAttribute("side-off", !!host._sideOff && wideScreen());
-        host.toggleAttribute("tl-off", !!host._tlOff && wideScreen());
         if (stage && stage.classList.contains("fl-full")) return; // leave the wall underneath alone
         const tiles = main
           ? [...main.querySelectorAll(".tile")].filter((el) => getComputedStyle(el).display !== "none").length
@@ -6975,7 +6877,6 @@ customElements.whenDefined("hikvision-plus-card").then(() => {
       watchNarrow(host);
       watchFill(host);
       ensureSideBar(host);
-      ensureTimelineBar(host);
       watchSide(host);
       host.toggleAttribute("flx-blur", new URLSearchParams(window.location.search).has("blur"));
       applyLayout(host);

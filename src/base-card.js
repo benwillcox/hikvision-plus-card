@@ -689,46 +689,28 @@ class HikvisionNvrCard extends HTMLElement {
     `;
   }
 
-  _wirePlaybackControls(card) {
-    this._paintDownloadStatus();
-    const dismissDownload = card.querySelector("#download-dismiss");
-    if (dismissDownload) dismissDownload.addEventListener("click", () => {
-      this._downloadStatus = null;
-      this._paintDownloadStatus();
-    });
-    card.querySelector("#date").addEventListener("change", (event) => {
-      this._date = event.target.value;
-      this._cursor = null;
-      this._playbackUrl = null;
-      this._loadTimeline();
-    });
-
-    const timeline = card.querySelector("#timeline");
+  _wireTimeline(timeline, { getView, setView, paint, onSeek }) {
     const MIN_SPAN = 2 / (24 * 60); // two minutes, as a fraction of a day
+    let panned = false;
 
     /** Where along the whole day a pointer is, 0..1. */
     const pointerFraction = (event) => {
       const rect = timeline.getBoundingClientRect();
       const ratio = Math.min(Math.max((event.clientX - rect.left) / rect.width, 0), 1);
-      const { from, to } = this._view;
+      const { from, to } = getView();
       return from + ratio * (to - from);
     };
 
     const clampView = (from, span) => {
       const width = Math.min(Math.max(span, MIN_SPAN), 1);
       const start = Math.min(Math.max(from, 0), 1 - width);
-      this._view = { from: start, to: start + width };
-      this._paintTimeline();
+      setView({ from: start, to: start + width });
+      paint();
     };
 
     timeline.addEventListener("click", (event) => {
-      if (this._panned) return; // the click that ends a drag is not a seek
-      this._playFrom(
-        new Date(
-          this._dayStart.getTime() +
-            pointerFraction(event) * (this._dayEnd - this._dayStart)
-        )
-      );
+      if (panned) return; // the click that ends a drag is not a seek
+      onSeek(pointerFraction(event));
     });
 
     // Wheel zooms about the pointer, so the moment under the cursor stays put.
@@ -737,7 +719,7 @@ class HikvisionNvrCard extends HTMLElement {
       (event) => {
         event.preventDefault();
         const anchor = pointerFraction(event);
-        const { from, to } = this._view;
+        const { from, to } = getView();
         const span = (to - from) * (event.deltaY > 0 ? 1.25 : 0.8);
         clampView(anchor - (anchor - from) * (span / (to - from)), span);
       },
@@ -759,12 +741,12 @@ class HikvisionNvrCard extends HTMLElement {
         /* pan still works without capture, it just stops at the edge */
       }
       if (points.size === 1) {
-        drag = { x: event.clientX, view: { ...this._view } };
-        this._panned = false;
+        drag = { x: event.clientX, view: { ...getView() } };
+        panned = false;
       } else {
         const [a, b] = [...points.values()];
         pinch = Math.abs(a - b) / timeline.getBoundingClientRect().width;
-        this._panned = true;
+        panned = true;
       }
       timeline.classList.add("dragging");
     });
@@ -777,19 +759,19 @@ class HikvisionNvrCard extends HTMLElement {
         const [a, b] = [...points.values()];
         const separation = Math.abs(a - b) / width;
         if (pinch) {
-          const { from, to } = this._view;
+          const { from, to } = getView();
           const centre = (from + to) / 2;
           const span = ((to - from) * pinch) / Math.max(separation, 0.01);
           clampView(centre - span / 2, span);
         }
         pinch = separation;
-        this._panned = true;
+        panned = true;
         return;
       }
 
       if (!drag) return;
       const moved = (event.clientX - drag.x) / width;
-      if (Math.abs(moved) > 0.005) this._panned = true;
+      if (Math.abs(moved) > 0.005) panned = true;
       const span = drag.view.to - drag.view.from;
       clampView(drag.view.from - moved * span, span);
     });
@@ -801,7 +783,7 @@ class HikvisionNvrCard extends HTMLElement {
         drag = null;
         pinch = null;
       } else if (points.size === 1) {
-        drag = { x: points.values().next().value, view: { ...this._view } };
+        drag = { x: points.values().next().value, view: { ...getView() } };
         pinch = null;
       } else {
         const [a, b] = [...points.values()];
@@ -812,18 +794,12 @@ class HikvisionNvrCard extends HTMLElement {
     timeline.addEventListener("pointercancel", release);
     timeline.addEventListener("lostpointercapture", release);
 
-    card.querySelector("#zoomout").addEventListener("click", () => {
-      this._view = { from: 0, to: 1 };
-      this._paintTimeline();
-    });
-
     // Step by half a screen, so there is always overlap with what you just saw.
     const nudge = (direction) => {
-      const span = this._view.to - this._view.from;
-      clampView(this._view.from + direction * span * 0.5, span);
+      const { from, to } = getView();
+      const span = to - from;
+      clampView(from + direction * span * 0.5, span);
     };
-    card.querySelector("#panleft").addEventListener("click", () => nudge(-1));
-    card.querySelector("#panright").addEventListener("click", () => nudge(1));
 
     // Arrow keys once the timeline has focus.
     timeline.tabIndex = 0;
@@ -833,6 +809,36 @@ class HikvisionNvrCard extends HTMLElement {
       else return;
       event.preventDefault();
     });
+
+    return { nudge, reset: () => clampView(0, 1) };
+  }
+
+  _wirePlaybackControls(card) {
+    this._paintDownloadStatus();
+    const dismissDownload = card.querySelector("#download-dismiss");
+    if (dismissDownload) dismissDownload.addEventListener("click", () => {
+      this._downloadStatus = null;
+      this._paintDownloadStatus();
+    });
+    card.querySelector("#date").addEventListener("change", (event) => {
+      this._date = event.target.value;
+      this._cursor = null;
+      this._playbackUrl = null;
+      this._loadTimeline();
+    });
+
+    const timeline = card.querySelector("#timeline");
+    const controls = this._wireTimeline(timeline, {
+      getView: () => this._view,
+      setView: (view) => { this._view = view; },
+      paint: () => this._paintTimeline(),
+      onSeek: (fraction) => this._playFrom(new Date(
+        this._dayStart.getTime() + fraction * (this._dayEnd - this._dayStart)
+      )),
+    });
+    card.querySelector("#zoomout").addEventListener("click", controls.reset);
+    card.querySelector("#panleft").addEventListener("click", () => controls.nudge(-1));
+    card.querySelector("#panright").addEventListener("click", () => controls.nudge(1));
 
     const step = (direction) => {
       if (!this._blocks.length) return;
