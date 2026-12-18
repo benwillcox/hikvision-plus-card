@@ -11,6 +11,7 @@ One module, in this order:
   3. fast-live.js   live player, gestures, timeline and the wall layout
   4. wall-extras.js PTZ placement, rings, clock, REC buttons, event tags
   5. ultimate.js    defaults, zero config, joystick through the integration
+  6. alert-editor.js per-camera alert settings
 
 The layers patch the card's prototype once it is defined. In one file the
 definition comes first, so they always apply before any card is drawn.
@@ -68,6 +69,7 @@ def main() -> None:
         ("fast-live.js", layer("fast-live.js")),
         ("wall-extras.js", layer("wall-extras.js")),
         ("ultimate.js", layer("ultimate.js")),
+        ("alert-editor.js", layer("alert-editor.js")),
     ]
     header = (
         f"/*! Hikvision Plus Card {VERSION}\n"
@@ -104,7 +106,7 @@ def main() -> None:
         "  };\n"
         "})();\n"
     )
-    layers = {"fast-live.js", "wall-extras.js", "ultimate.js"}
+    layers = {"fast-live.js", "wall-extras.js", "ultimate.js", "alert-editor.js"}
     body = "".join(
         f"\n// ---- {name} ----\n{{\n{shim if name in layers else ''}{text}\n}}\n"
         for name, text in parts

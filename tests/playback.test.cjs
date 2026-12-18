@@ -7,6 +7,119 @@ const vm = require("node:vm");
 const source = (name) =>
   fs.readFileSync(path.join(__dirname, "..", "src", name), "utf8");
 
+test("Home Assistant API errors display their actual detail", () => {
+  const text = source("base-card.js");
+  const start = text.indexOf("const errText =");
+  const end = text.indexOf("\nconst pad =", start);
+  assert.ok(start >= 0 && end > start);
+  const errText = vm.runInNewContext(`${text.slice(start, end)}; errText`);
+  assert.equal(errText({ status_code: 400, error: "Response error: 400", body: "Invalid camera" }),
+    "400 Invalid camera");
+  assert.equal(errText({ status_code: 409, body: { message: "Reload before saving" } }),
+    "409 Reload before saving");
+  assert.equal(errText({ error: "Request error" }), "Request error");
+  assert.doesNotMatch(errText({ message: { detail: "failure" } }), /\[object Object\]/);
+  const circular = { status_code: 500 }; circular.body = circular;
+  assert.equal(errText(circular), "500 unknown error");
+});
+
+test("alert settings validate camera-specific limits and enabled destinations", () => {
+  const text = source("alert-editor.js");
+  const start = text.indexOf("  const selected =");
+  const end = text.indexOf("  const events =", start);
+  assert.ok(start >= 0 && end > start);
+  const validate = vm.runInNewContext(`${text.slice(start, end)}; validate`);
+  const selection = (values) => ({
+    querySelectorAll: () => values.map((value) => ({ value })),
+  });
+  const camera = {
+    cooldown: { value: "30" }, window: { value: "120" }, enabled: { checked: true },
+    phones: selection(["phone"]), events: selection(["vmd"]),
+    dashboard: { value: "/lovelace/cameras" }, cardDashboard: "/dashboard/security", tap: {},
+  };
+  assert.equal(validate(camera), null);
+  for (const value of ["", "9", "3601", "10.5"]) {
+    camera.cooldown.value = value;
+    assert.match(validate(camera).message, /between 10 and 3600/);
+  }
+  for (const value of ["10", "20", "3600"]) {
+    camera.cooldown.value = value;
+    assert.equal(validate(camera), null);
+  }
+  camera.window.value = "4";
+  assert.match(validate(camera).message, /between 5 and 1800/);
+  camera.window.value = "5";
+  camera.phones = selection([]);
+  assert.match(validate(camera).message, /phone/);
+  camera.enabled.checked = false;
+  assert.equal(validate(camera), null);
+  camera.enabled.checked = true;
+  camera.phones = selection(["phone"]);
+  camera.events = selection([]);
+  assert.match(validate(camera).message, /detection type/);
+  camera.events = selection(["vmd"]);
+  camera.dashboard.value = "//other-host";
+  assert.match(validate(camera).message, /Dashboard path/);
+  camera.dashboard.value = "/lovelace/cameras";
+  camera.cardDashboard = "/\\other-host";
+  assert.match(validate(camera).message, /card dashboard path/);
+});
+
+const alertLinkHandler = (location, warnings) => {
+  const text = source("base-card.js");
+  const start = text.indexOf("  _applyAlertLink()");
+  const end = text.indexOf("\n  _stopTimers()", start);
+  assert.ok(start >= 0 && end > start);
+  return vm.runInNewContext(`class Card {${text.slice(start, end)}}; Card.prototype`, {
+    window: { location }, URLSearchParams, console: { warn: (...args) => warnings.push(args) },
+  });
+};
+
+test("alert links select a matching recorder camera in live mode without affecting other cards", () => {
+  const location = { search: "?hikvision_plus_device=nvr1&hikvision_plus_channel=2" };
+  const warnings = [];
+  const proto = alertLinkHandler(location, warnings);
+  const card = Object.assign(Object.create(proto), {
+    _device: { id: "nvr1" }, _loading: false, _channels: [{ id: 1 }, { id: 2 }],
+    _selected: 1, _mode: "playback", _muted: false, _playbackUrl: "clip",
+    _render() { this.renders = (this.renders || 0) + 1; },
+    scrollIntoView() { this.scrolled = true; }, isConnected: true,
+  });
+  card._applyAlertLink();
+  assert.equal(card._selected, 2);
+  assert.equal(card._mode, "live");
+  assert.equal(card._muted, true);
+  assert.equal(card._playbackUrl, null);
+  assert.equal(card.renders, 1);
+  assert.ok(card.scrolled);
+  card._selected = 1;
+  card._applyAlertLink();
+  assert.equal(card._selected, 2);
+  card._device = { id: "other" };
+  card._selected = 1;
+  card._applyAlertLink();
+  assert.equal(card._selected, 1);
+  assert.equal(warnings.length, 0);
+});
+
+test("alert links ignore invalid or unavailable cameras", () => {
+  const location = { search: "?hikvision_plus_device=nvr1&hikvision_plus_channel=2" };
+  const warnings = [];
+  const proto = alertLinkHandler(location, warnings);
+  const card = Object.assign(Object.create(proto), {
+    _device: { id: "nvr1" }, _loading: false, _channels: [{ id: 1 }],
+    _selected: 1, _mode: "live", isConnected: true,
+    _render() { throw new Error("unexpected render"); },
+    scrollIntoView() { throw new Error("unexpected scroll"); },
+  });
+  card._applyAlertLink();
+  assert.equal(card._selected, 1);
+  assert.equal(warnings.length, 1);
+  location.search = "?hikvision_plus_device=nvr1&hikvision_plus_channel=2junk";
+  card._applyAlertLink();
+  assert.equal(card._selected, 1);
+});
+
 const detectionHelpers = () => {
   const text = source("fast-live.js");
   const start = text.indexOf("  const filterOf =");
@@ -299,13 +412,14 @@ test("live stage rendered while detached starts on connection", async () => {
   assert.ok(connectStart >= 0 && connectEnd > connectStart && stageStart >= 0 && stageEnd > stageStart);
   const methods = vm.runInNewContext(
     `class Card {${text.slice(connectStart, connectEnd)}${text.slice(stageStart, stageEnd)}}; Card.prototype`,
-    { document: { addEventListener() {} } }
+    { document: { addEventListener() {} }, window: { addEventListener() {} } }
   );
   const stage = { isConnected: false, dataset: { url: "stale" } };
   const host = Object.assign(Object.create(methods), {
     _mode: "live", _selected: 1, _hass: {}, _loading: false,
     shadowRoot: { querySelector: () => stage },
     _startSnapshots() {},
+    _applyAlertLink() {},
     _renderLive(actual) { this.started = actual; },
   });
   await host._renderStage(stage);

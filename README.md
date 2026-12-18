@@ -135,6 +135,7 @@ ptz:
 - **Watch a detection:** tap a dot on the 24-hour bar or a row in the detections list.
 - **Save a clip:** after requesting a download, check your browser's downloads for progress or errors. The recorder may take a moment to prepare it.
 - **Detection counts:** detections of the same kind on the same camera within 20 seconds of the first detection are grouped across counts, timeline markers and lists. History filter counts cover the selected camera and day; tile counts cover today. Markers use the first detection's time and may overlap when zoomed out.
+- **Camera alerts:** administrators can use the settings cog in the card header to configure phone notifications and Android notification channels per camera. The minimum interval between alerts is 10–3600 seconds, and the suppression window is 5–1800 seconds. To open the triggering camera in live view, select **Hikvision Plus Card (live)** while viewing the dashboard containing the card; the editor saves that dashboard as the destination. The card must include that camera in its configured and exposed channels. Existing card alerts need to be saved again to capture the dashboard. Hikvision Plus 1.2.0 or newer is required.
 - **Slide things away:** swipe the detections list to the right, or the 24-hour bar down. Swipe back in from the edge, or tap the little handle. On an iPad use the handles: its screen edges belong to iPadOS.
 
 ## Doorbell photos

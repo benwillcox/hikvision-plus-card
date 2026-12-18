@@ -77,14 +77,14 @@ const esc = (value) =>
 const errText = (err) => {
   if (!err) return "unknown error";
   if (typeof err === "string") return err;
-  const body = err.body?.message || err.body?.error || err.body;
-  return (
-    err.message ||
-    [err.status_code, typeof body === "string" ? body : err.error]
-      .filter(Boolean)
-      .join(" ") ||
-    JSON.stringify(err)
-  );
+  const detail = [err.body?.message, err.body?.error, err.body, err.message, err.error]
+    .find((value) => typeof value === "string" && value.trim());
+  if (detail) return [err.status_code, detail].filter(Boolean).join(" ");
+  try {
+    return JSON.stringify(err) || "unknown error";
+  } catch {
+    return [err.status_code, "unknown error"].filter(Boolean).join(" ");
+  }
 };
 
 const pad = (n) => String(n).padStart(2, "0");
@@ -242,13 +242,18 @@ class HikvisionNvrCard extends HTMLElement {
     if (this._hass && !this._loading) {
       this._startSnapshots();
       if (this._liveStagePending) this._renderStage(this.shadowRoot.querySelector("#stage"));
+      this._applyAlertLink();
     }
     document.addEventListener("visibilitychange", this._onVisibility);
+    window.addEventListener("location-changed", this._onAlertNavigation);
+    window.addEventListener("popstate", this._onAlertNavigation);
   }
 
   disconnectedCallback() {
     this._stopTimers();
     document.removeEventListener("visibilitychange", this._onVisibility);
+    window.removeEventListener("location-changed", this._onAlertNavigation);
+    window.removeEventListener("popstate", this._onAlertNavigation);
   }
 
   _onVisibility = () => {
@@ -256,12 +261,39 @@ class HikvisionNvrCard extends HTMLElement {
     else this._startSnapshots();
   };
 
+  _onAlertNavigation = () => this._applyAlertLink();
+
+  _applyAlertLink() {
+    if (this._loading || !this._device) return;
+    const params = new URLSearchParams(window.location.search);
+    const device = params.get("hikvision_plus_device");
+    const channelText = params.get("hikvision_plus_channel");
+    if (!device || device !== this._device.id || !/^[1-9]\d*$/.test(channelText || "")) return;
+    const channel = Number(channelText);
+    if (!Number.isSafeInteger(channel) || !this._channels.some((item) => item.id === channel)) {
+      console.warn("hikvision-plus-card: alert camera is not available in this card", channelText);
+      return;
+    }
+    if (this._selected !== channel || this._mode !== "live") {
+      this._selected = channel;
+      if (this._mode !== "live") this._muted = true;
+      this._mode = "live";
+      this._playbackUrl = null;
+      this._render();
+    }
+    if (this.isConnected) this.scrollIntoView({ block: "start", behavior: "smooth" });
+  }
+
   _stopTimers() {
     this._timers.forEach(clearInterval);
     this._timers = [];
   }
 
   // ------------------------------------------------------------------ data
+
+  _errorText(err) {
+    return errText(err);
+  }
 
   async _api(path, options) {
     return this._hass.callApi(options?.method || "GET", `${API}/${path}`, options?.body);
@@ -287,6 +319,7 @@ class HikvisionNvrCard extends HTMLElement {
       await Promise.all(channels.map((c) => this._refreshSnapshot(c.id)));
       this._loading = false;
       this._render();
+      this._applyAlertLink();
       this._startSnapshots();
       if (this._mode === "playback") this._loadTimeline();
     } catch (err) {
