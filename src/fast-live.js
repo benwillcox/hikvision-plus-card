@@ -82,10 +82,7 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
       display: flex; flex-direction: column; align-items: flex-end; gap: 6px;
       pointer-events: none;
     }
-    .stage.fl-full > .fl-status {
-      top: calc(var(--fl-full-top, 0px) + 12px);
-      right: calc(var(--fl-full-right, 0px) + 68px); bottom: auto; left: auto;
-    }
+    .stage.fl-full > .fl-status { display: none; }
     /* ---- full screen button, clear of the picture's other controls ---- */
     .fl-fs {
       position: absolute; left: max(10px, env(safe-area-inset-left));
@@ -107,6 +104,11 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
     }
     .fl-badge[hidden] { display: none; }
     .fl-badge i { width: 8px; height: 8px; border-radius: 50%; background: var(--fl-live); flex: none; }
+    @media (max-width: 600px), (max-height: 500px) {
+      .stage > .fl-status { gap: 4px; }
+      .fl-badge { height: 20px; padding: 0 7px; gap: 4px; font-size: 9px; }
+      .fl-badge i { width: 6px; height: 6px; }
+    }
     .fl-live-badge i { animation: fl-live 2s ease-out infinite; }
     .fl-rec-badge { background: rgba(255,90,82,.92); border-color: rgba(255,255,255,.28); }
     .fl-rec-badge i { background: #fff; border-radius: 2px; animation: fl-rec 1.2s steps(2, jump-none) infinite; }
@@ -635,12 +637,11 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
     svg.setAttribute("viewBox", "0 0 16 9");
     svg.setAttribute("preserveAspectRatio", "xMidYMid meet");
     svg.style.cssText = "display:block;width:100%;height:100%;";
-    // The recorder's sub-stream still can be 4:3 even when the live view is 16:9.
     const image = document.createElementNS(ns, "image");
     image.setAttribute("href", still);
     image.setAttribute("width", "16");
     image.setAttribute("height", "9");
-    image.setAttribute("preserveAspectRatio", "none");
+    image.setAttribute("preserveAspectRatio", "xMidYMid meet");
     svg.appendChild(image);
     cover.appendChild(svg);
     stage.appendChild(cover);
@@ -960,7 +961,7 @@ customElements.whenDefined("hikvision-nvr-card").then(() => {
       layer.style.touchAction = full ? "none" : "manipulation";
       layer.style.cursor = full ? "grab" : "pointer";
       fsButton.hidden = !!full;
-      stage.classList.toggle("fl-full", !!full); // badges make room for the close button
+      stage.classList.toggle("fl-full", !!full);
     };
     layer.swap = replayTap || (options && options.noSwap)
       ? () => {}

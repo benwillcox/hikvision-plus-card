@@ -130,7 +130,7 @@ ptz:
 ## Using it
 
 - **Swap the big picture:** tap a tile.
-- **Full screen:** use the button at the bottom left or tap the picture. In full screen, swipe left / right for the next camera when using Advanced Camera Card, pinch or scroll to zoom (double-tap resets), and tap to mute or unmute live video or pause or play a recording.
+- **Full screen:** use the button at the bottom left or tap the picture. Live status overlays are hidden for a clear picture. Swipe left / right for the next camera when using Advanced Camera Card, pinch or scroll to zoom (double-tap resets), and tap to mute or unmute live video or pause or play a recording.
 - **Aim the PTZ:** tap the aim button, then tap the spot in the picture (or draw a box to zoom in to it).
 - **Watch a detection:** tap a dot on the 24-hour bar or a row in the detections list.
 - **Zoom the timeline:** use the mouse wheel or pinch to zoom, then drag to pan. Use **Whole day** to reset the Live or History timeline.
